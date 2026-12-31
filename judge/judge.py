@@ -296,6 +296,28 @@ def swap(module):
     return json.loads(done.stdout)
 
 
+def build_of(path):
+    said = subprocess.run(["readelf", "-n", path], capture_output=True, text=True).stdout
+    return next((line.split()[-1] for line in said.splitlines() if "Build ID" in line), None)
+
+
+def version_of(path):
+    return subprocess.run(["modinfo", "-F", "version", path], capture_output=True, text=True).stdout.strip()
+
+
+def put_back(began, modules, say):
+    """The host gets the release it had: the very module, or the one installed, or another build of the same release."""
+    now, was = status()["loaded"], began["loaded"]
+    if now["build_id"] == was["build_id"]:
+        return
+    installed = [began["installed"]["path"]] if (began.get("installed") or {}).get("version") == was["version"] else []
+    for path in [path for path, build in modules.items() if build == was["build_id"]] + installed + \
+            [path for path in modules if version_of(path) == was["version"]]:
+        swap(path)
+        return
+    say(f"the {was['version']} this host had is not at hand: it is left with {now['version']}")
+
+
 def judge(count, swaps, modules, memory, seed, out, say=lambda text: print(text, flush=True)):
     began = status()
     if subprocess.run(["gcc", "-O2", "-static", "-o", f"{HERE}/witness", f"{HERE}/witness.c"]).returncode:
@@ -342,8 +364,6 @@ def judge(count, swaps, modules, memory, seed, out, say=lambda text: print(text,
         held_after = status()["holds"]
         lived = life.end(reliefs)
 
-        if done and began["loaded"]["build_id"] in modules.values() and now != began["loaded"]["build_id"]:
-            swap(next(path for path, build in modules.items() if build == began["loaded"]["build_id"]))
     finally:
         if life and life.is_alive():
             life.end([])
@@ -353,6 +373,10 @@ def judge(count, swaps, modules, memory, seed, out, say=lambda text: print(text,
             for one in look or []:
                 one.pop("hold", None)
             gone, still_used = settled_mib(), in_use()
+        try:
+            put_back(began, modules, say)
+        except Failed as error:
+            say(f"the host is not put back: {error}")
 
     faults = [one["gates"]["fault_longest_ns"] / 1000 for one in done]
     shut = [one["handover"]["faults_shut_ns"] / 1000 for one in done]
@@ -368,6 +392,12 @@ def judge(count, swaps, modules, memory, seed, out, say=lambda text: print(text,
         "gate_us": {"shut": [round(us, 2) for us in shut], "longest_wait": [round(us, 1) for us in faults],
                     "accesses_that_waited": sum(one["gates"]["faults_waited"] for one in done)},
         "calls_gate_ms": [round(ms, 2) for ms in calls],
+        # Closed for nothing, when somebody inside did not leave in time: how often, and the longest of it.
+        "gates_in_vain": {"faults_tries_more": sum(one["handover"]["faults_tries"] - 1 for one in done),
+                          "faults_longest_us": round(max((one["handover"]["faults_vain_ns"] for one in done), default=0) / 1000, 1),
+                          "calls_tries_more": sum(one["handover"]["calls_tries"] - 1 for one in done)},
+        "calls_waited": {"calls": sum(one["gates"]["calls_waited"] for one in done),
+                         "longest_ms": round(max((one["gates"]["call_longest_ns"] for one in done), default=0) / 1e6, 2)},
         "settled_first": settled, "reads_tried_again": machines.unanswered, "with": spell(looks["with"]), "without": spell(looks["without"]), "life": lived,
         "memory_mib": {"held_for_machines": holding["in_memory"] >> 20, "held_after_reliefs": held_after["in_memory"] >> 20,
                        "free_before_machines": free, "free_with_machines": with_machines, "free_once_they_are_gone": gone,
@@ -392,7 +422,7 @@ def right(result):
 
 def report(result):
     host, swaps, with_, without, gate = (result[key] for key in ("host", "swaps", "with", "without", "gate_us"))
-    memory = result["memory_mib"]
+    memory, vain = result["memory_mib"], result["gates_in_vain"]
     lived, beside = result["life"]["under_reliefs"], result["life"]["without"]
     rate = lambda spell, us: spell["holds_a_machine_second"][f"over_{us}_us"]
     lines = [
@@ -412,7 +442,9 @@ def report(result):
         lines += [
             f"  gate to memory shut                {middle(gate['shut']):.1f} us median, {max(gate['shut']):.1f} us most",
             f"  longest wait of an access there    {middle(gate['longest_wait']):.1f} us median of the reliefs, {max(gate['longest_wait']):.1f} us most",
-            f"  gate to the worker's calls shut    {middle(result['calls_gate_ms']):.2f} ms median, {max(result['calls_gate_ms']):.1f} ms most"]
+            f"  shut for nothing, and tried again  {vain['faults_tries_more']} times, {vain['faults_longest_us']:.1f} us at most",
+            f"  gate to the worker's calls shut    {middle(result['calls_gate_ms']):.2f} ms median, {max(result['calls_gate_ms']):.1f} ms most",
+            f"  longest wait of a call there       {result['calls_waited']['longest_ms']:.1f} ms, of {result['calls_waited']['calls']} that waited"]
     lines += [
         "", "  seen from inside the machines        with reliefs    without",
         f"  pages a machine checks a second    {with_['pages_a_machine_second']:12,} {without['pages_a_machine_second']:12,}",

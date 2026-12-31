@@ -199,6 +199,22 @@ class Undo(contextlib.AbstractContextManager):
         return False
 
 
+# The releases carry/layouts.h has. Others are refused before anything is done; README.md says how one is added.
+KNOWN = ("0.1.22", "0.1.24", "0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29")
+
+
+def can_be_done(before, new, relay):
+    """What would stop a relief half-way and can be known before it begins."""
+    for one in (before, new):
+        if one["version"] not in KNOWN:
+            raise Refused(f"{OFFICIAL} {one['version']} is not a release known here ({', '.join(KNOWN)}); "
+                          "see `Adding a release` in README.md")
+    strict = (slurp("/sys/module/module/parameters/sig_enforce") == "Y" or
+              "[none]" not in slurp("/sys/kernel/security/lockdown", "[none]"))
+    if strict and not run("modinfo", "-F", "signer", relay).strip():
+        raise Refused(f"this kernel only takes signed modules (Secure Boot, or module.sig_enforce), and {relay} is not signed")
+
+
 def swap(path, say=print, calls_ms=2000, tries=30, patience=60, fail_at=0,
          relay=(f"{HERE}/carry/{CARRY}.ko",)):
     """One relief. Returns what it measured; raises Refused with everything as before."""
@@ -207,6 +223,7 @@ def swap(path, say=print, calls_ms=2000, tries=30, patience=60, fail_at=0,
     if not loaded(OFFICIAL):
         raise Refused(f"{OFFICIAL} is not loaded")
     new, before = module_file(path), identity()
+    can_be_done(before, new, relay[0])
     began = time.monotonic()
     times = {}
 
@@ -350,12 +367,14 @@ def recover(say=print):
 
 
 RELEASES = "https://github.com/boxd-sh/virtax/releases/download"
-KNOWN = ("0.1.22", "0.1.24", "0.1.25", "0.1.26", "0.1.27", "0.1.28")
 
 
 def fetch(versions, say=print):
     """The official package of each version, checked against its release's sums, built for this kernel."""
     build = os.environ.get("RELEVE_HEADERS", f"/lib/modules/{os.uname().release}/build")
+    # For tests/blocked.py: with the authors' own test hooks in it, never for a host with machines.
+    hooks = ["VIRTAX_TEST_HOOKS=y"] if os.environ.get("RELEVE_TEST_HOOKS") else []
+    into = "modules/hooked" if hooks else "modules"
     if not os.path.exists(f"{build}/Makefile"):
         raise Refused(f"no kernel headers at {build}")
     for version in versions:
@@ -374,10 +393,10 @@ def fetch(versions, say=print):
             source, = glob.glob(f"{scratch}/usr/src/*/")
             if os.uname().machine == "aarch64":
                 source += "arm64"
-            run("make", "-C", source, f"KERNELDIR={build}")
-            os.makedirs(f"{HERE}/modules/{version}", exist_ok=True)
-            shutil.copy(f"{source}/{OFFICIAL}.ko", f"{HERE}/modules/{version}/{OFFICIAL}.ko")
-        say(f"{version}: modules/{version}/{OFFICIAL}.ko")
+            run("make", "-C", source, f"KERNELDIR={build}", *hooks)
+            os.makedirs(f"{HERE}/{into}/{version}", exist_ok=True)
+            shutil.copy(f"{source}/{OFFICIAL}.ko", f"{HERE}/{into}/{version}/{OFFICIAL}.ko")
+        say(f"{version}: {into}/{version}/{OFFICIAL}.ko")
 
 
 def build_id_of(path):
@@ -391,6 +410,9 @@ def judge(options):
     import judge as judging
     paths = [path for path in options.modules or sorted(glob.glob(f"{HERE}/modules/*/{OFFICIAL}.ko"))]
     modules = {os.path.realpath(path): build_id_of(path) for path in paths}
+    unknown = [version for version in {module_file(path)["version"] for path in modules} if version not in KNOWN]
+    if unknown:
+        raise Refused(f"not known here: {', '.join(unknown)}")
     if len(modules) < 2:
         raise Refused("two modules at least are needed to change between: `releve fetch` gets the official ones")
     try:
@@ -404,10 +426,14 @@ def status(as_json=False):
         print("{}" if as_json else f"{OFFICIAL} is not loaded")
         return
     has = identity()
+    try:
+        installed, why = module_file(installed_module()), None
+    except Refused as error:
+        installed, why = None, error
     if as_json:
         module = Module()
         try:
-            print(json.dumps({"loaded": has, "holds": module.held(),
+            print(json.dumps({"loaded": has, "holds": module.held(), "installed": installed,
                               "left": [name for name in (RETIRED, CARRY) if loaded(name)]}))
         finally:
             module.close()
@@ -418,11 +444,7 @@ def status(as_json=False):
         print("holds      " + "  ".join(f"{k} {v}" for k, v in module.held().items()))
     finally:
         module.close()
-    try:
-        new = module_file(installed_module())
-        print(f"installed  {new['version']}  {new['path']}")
-    except Refused as error:
-        print(f"installed  {error}")
+    print(f"installed  {installed['version']}  {installed['path']}" if installed else f"installed  {why}")
     for name in (RETIRED, CARRY):
         if loaded(name):
             print(f"left       {name} is loaded")

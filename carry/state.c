@@ -99,6 +99,8 @@ struct carry_work {
 	u32 head_count;
 	void *first_region;
 	u64 keep;
+	/* All that stopped it is a machine's touch that did not end in time. */
+	bool in_the_way;
 	char *why;
 	int room;
 };
@@ -291,7 +293,6 @@ static int carry_lift_limit(struct carry_work *work)
 	u64 used = READ_ONCE(carry_the(from, Away_used, u64)) + READ_ONCE(carry_the(from, Away_flushing, u64));
 	u64 room = slots > used ? slots - used : 0, least = carry_limit_for(held + CARRY_LEAST_PAGES), most;
 
-	work->keep = carry_the(from, Away_keep, u64);
 	if (work->keep == CARRY_NO_LIMIT || carry_limit_for(held + CARRY_SPARE_PAGES) <= work->keep)
 		return 0;
 	if (least > work->keep + room)
@@ -476,16 +477,15 @@ static void carry_let_go(struct carry_work *work, bool done)
 static const u32 carry_patience_us[] = { 100, 100, 200, 200, 500, 500, 1000, 1000, 2000, 2000, 5000, 5000,
 					 10000, 10000, 20000, 20000, 50000, 100000 };
 
-static bool carry_close_faults(struct carry_work *work)
+static bool carry_close_faults(struct carry_work *work, u32 patience_us)
 {
-	int at;
+	u64 began = ktime_get_ns();
 
-	for (at = 0; at < ARRAY_SIZE(carry_patience_us); at++) {
-		work->told->faults_tries++;
-		if (carry_close(&carry_faults, carry_patience_us[at]))
-			return true;
-		usleep_range(200, 1000);
-	}
+	work->told->faults_tries++;
+	if (carry_close(&carry_faults, patience_us))
+		return true;
+	work->told->faults_vain_ns = max(work->told->faults_vain_ns, ktime_get_ns() - began);
+	work->in_the_way = true;
 	return false;
 }
 
@@ -551,8 +551,8 @@ static int carry_ask(struct carry_work *work, struct carry_order __user *order)
 	return answer;
 }
 
-/* From one module to the other, with the calls' gate closed. `fail_at` stops it on purpose, at each step in turn. */
-static int carry_pass(struct carry_work *work, u32 fail_at)
+/* One try at it, waiting `patience_us` at most for the machines' touches to end. */
+static int carry_pass_once(struct carry_work *work, u32 fail_at, u32 patience_us)
 {
 	struct carry_engine *from = work->from, *to = work->to;
 	struct mutex *from_lock = from->variable[CARRY_virtax_mutex], *to_lock = to->variable[CARRY_virtax_mutex];
@@ -560,6 +560,12 @@ static int carry_pass(struct carry_work *work, u32 fail_at)
 	bool done = false;
 	int error;
 
+	work->in_the_way = false;
+	work->region_count = work->head_count = 0;
+	work->regions = NULL;
+	work->heads = NULL;
+	told->memories = told->regions = told->layers = told->reshaped = 0;
+	told->bitmap_bytes = 0;
 	error = carry_lift_limit(work);
 	if (!error)
 		error = fail_at == 1 ? carry_not(work, -EIO, "stopped on purpose at step 1") : carry_settle(work);
@@ -573,7 +579,7 @@ static int carry_pass(struct carry_work *work, u32 fail_at)
 		error = fail_at == 3 ? carry_not(work, -EIO, "stopped on purpose at step 3") : carry_build(work);
 	if (error)
 		goto unlock;
-	if (fail_at == 4 || !carry_close_faults(work)) {
+	if (fail_at == 4 || !carry_close_faults(work, patience_us)) {
 		error = carry_not(work, -EAGAIN, fail_at == 4 ? "stopped on purpose at step 4" :
 								"a machine's touch of its memory does not end");
 		goto unlock;
@@ -593,12 +599,32 @@ unlock:
 	mutex_unlock(to_lock);
 	mutex_unlock(from_lock);
 out:
-	if (!done)
-		smp_store_release(&carry_the(from, Away_keep, u64), work->keep);
-	carry_kick(done ? to : from);
 	if (done)
 		carry_change_mount(work);
 	carry_let_go(work, done);
+	return error;
+}
+
+/*
+ * From one module to the other, with the calls' gate closed. `fail_at` stops
+ * it on purpose, at each step in turn. A machine's touch that does not end
+ * may be waiting for the module's own lock, or for room under the limit:
+ * between two tries it has the lock, and the limit is lifted anew.
+ */
+static int carry_pass(struct carry_work *work, u32 fail_at)
+{
+	int error, at;
+
+	work->keep = carry_the(work->from, Away_keep, u64);
+	for (at = 0; at < ARRAY_SIZE(carry_patience_us); at++) {
+		error = carry_pass_once(work, fail_at, carry_patience_us[at]);
+		if (!error || !work->in_the_way)
+			break;
+		usleep_range(200, 1000);
+	}
+	if (error)
+		smp_store_release(&carry_the(work->from, Away_keep, u64), work->keep);
+	carry_kick(error ? work->from : work->to);
 	return error;
 }
 

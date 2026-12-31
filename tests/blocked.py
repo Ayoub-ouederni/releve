@@ -8,9 +8,12 @@ task inside the old code for as long as one likes. The old module must then
 never go, the relief must be refused with everything as before, and a relief
 asked for again once the task has gone on must succeed.
 
-usage: blocked.py HOOKED.ko NEXT.ko RELAY.ko
-    HOOKED.ko   virtax_host built with VIRTAX_TEST_HOOKS=y, and MODULE_VERSION
-    RELAY.ko    this relay built with CARRY_TESTS=y, which knows the hooks
+usage: blocked.py HOOKED.ko NEXT.ko RELAY.ko [traced]
+    HOOKED.ko   virtax_host with its own tests' hooks: RELEVE_TEST_HOOKS=y ./releve fetch 0.1.27
+                makes modules/hooked/0.1.27/virtax_host.ko
+    RELAY.ko    this relay built with its own: make -C carry CARRY_TESTS=y
+    traced      with the kernel's function_graph tracer on, which takes the return
+                addresses the proof looks for off the stacks
 """
 import glob
 import mmap
@@ -22,6 +25,7 @@ import carried
 from carried import PAGE, PAGES, Made, call, get, pattern, put, releve
 
 HOOKED, NEXT, RELAY = sys.argv[1:4]
+TRACED = sys.argv[4:] == ["traced"]
 QUICK = dict(calls_ms=300, tries=3, relay=(RELAY,))
 
 
@@ -57,9 +61,20 @@ class Stopped:
         return os.waitpid(self.child, 0)[1] == 0
 
 
+def trace(how, what):
+    with open("/sys/kernel/tracing/set_ftrace_filter", "w") as file:
+        for one in what.splitlines() or [""]:
+            os.write(file.fileno(), one.encode() + b"\n")
+    with open("/sys/kernel/tracing/current_tracer", "w") as file:
+        file.write(how)
+
+
 def main():
     if releve.identity()["version"] != "0.1.27" or not glob.glob("/sys/module/virtax_host/parameters/hold_copied"):
         releve.swap(HOOKED, say=lambda text: None, relay=(RELAY,))
+    if TRACED:
+        # Of virtax_host, and what a hook waits in: all that would lead back to it is then off the stack.
+        trace("function_graph", "*:mod:virtax_host\nmsleep\nschedule_timeout*\n")
     control = os.open("/dev/virtax-control", os.O_RDWR | os.O_CLOEXEC)
     point = Made(control, "point")
     for page in range(PAGES):
@@ -148,4 +163,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    finally:
+        if TRACED:
+            trace("nop", "")

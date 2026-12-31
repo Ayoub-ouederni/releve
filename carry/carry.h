@@ -59,6 +59,11 @@ enum carry_variable {
 	CARRY_VARIABLES(CARRY_NAME_IT, CARRY_NAME_IT, CARRY_NAME_IT, CARRY_NAME_IT) CARRY_VARIABLE_COUNT
 };
 
+/* Without it a module's variables have no names once it is loaded, and nothing here could find them. */
+#ifndef CONFIG_KALLSYMS_ALL
+#error "releve needs a kernel built with CONFIG_KALLSYMS_ALL=y (Debian's, Ubuntu's and Fedora's are)"
+#endif
+
 struct carry_shape;
 
 /* One loaded virtax_host: the module, and what the kernel calls it through. */
@@ -79,7 +84,8 @@ struct carry_engine {
  * tests see it. The relay a host gets has none of this.
  */
 #ifdef CARRY_TESTS
-enum carry_wrongs { CARRY_WRONG_below = 1, CARRY_WRONG_zero, CARRY_WRONG_written, CARRY_WRONG_held };
+enum carry_wrongs { CARRY_WRONG_below = 1, CARRY_WRONG_zero, CARRY_WRONG_written, CARRY_WRONG_held,
+		    CARRY_WRONG_blind };
 extern unsigned int carry_wrong;
 #define carry_gets_wrong(what) (carry_wrong == CARRY_WRONG_##what)
 #else
@@ -157,6 +163,8 @@ struct carry_proof {
 	u32 suspects;
 	u32 left;
 	u32 looks;
+	/* Looks taken from a thread put in the task's place. */
+	u32 beside;
 	u64 grace_us;
 	u64 look_us;
 	char who[TASK_COMM_LEN];
@@ -186,6 +194,8 @@ struct carry_handover {
 	u64 calls_shut_us, faults_shut_ns, settle_us, build_us;
 	u64 bitmap_bytes, pages_held, pages_away;
 	u32 calls_tries, faults_tries;
+	/* The longest the machines' gate was closed for nothing: somebody inside did not leave in time. */
+	u64 faults_vain_ns;
 	/* The new module has the machines although it refused the put-away order. */
 	bool stuck;
 };

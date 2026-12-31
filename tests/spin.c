@@ -55,7 +55,7 @@ int main(int count, char **words)
 			__asm__ volatile("");
 	if (count == 2 && !strcmp(words[1], "kernel"))
 		for (;;)
-			getrandom(room, sizeof(room), 0);
+			(void)!getrandom(room, sizeof(room), 0);
 #ifdef __x86_64__
 	if (count == 2 && !strcmp(words[1], "guest"))
 		guest();

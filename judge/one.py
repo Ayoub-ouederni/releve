@@ -4,8 +4,9 @@
 
     judge/one.py FROM.ko TO.ko [MACHINES]
 
-Makes its own machines, takes them away, and leaves TO.ko in place. Run it as
-the user whose `vx` works.
+Makes its own machines and takes them away. The host's module is changed for
+FROM.ko first, under whatever machines it has, and the one it had is put back
+at the end. Run it as the user whose `vx` works.
 """
 import os
 import subprocess
@@ -36,6 +37,7 @@ def main(before, after, count=4):
     if subprocess.run(["gcc", "-O2", "-static", "-o", f"{judge.HERE}/witness", f"{judge.HERE}/witness.c"]).returncode:
         raise SystemExit("the witness does not compile: it takes gcc and libc's static library")
     machines = judge.Machines(lambda text: print(f"# {text}", flush=True))
+    began = judge.status()
     try:
         judge.swap(before)
         machines.start(count, "256M")
@@ -58,6 +60,7 @@ def main(before, after, count=4):
         return bool(wrong or bad or processes() != ran or len(ran) != count)
     finally:
         machines.clear()
+        judge.put_back(began, {path: judge.build_of(path) for path in (before, after)}, lambda text: print(f"# {text}"))
 
 
 if __name__ == "__main__":

@@ -5,10 +5,10 @@
 # rented one, or a GitHub runner (.github/workflows/judge.yml).
 #
 #   usage: on_this_server.sh [what `releve judge` takes...]
-#   VIRTAX_VERSION   the release to install (0.1.28), POOL its disk pool's size (64GiB)
+#   VIRTAX_VERSION   the release to install (0.1.29), POOL its disk pool's size (64GiB)
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
-base=https://storage.googleapis.com/virtax-releases version=${VIRTAX_VERSION:-0.1.28}
+base=https://storage.googleapis.com/virtax-releases version=${VIRTAX_VERSION:-0.1.29}
 state=$HOME/virtax-one
 
 sudo apt-get update -qq

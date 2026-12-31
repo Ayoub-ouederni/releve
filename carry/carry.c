@@ -117,7 +117,7 @@ static int carry_adopt(int descriptor)
 	struct module *module;
 	struct file *file;
 	char why[sizeof(carry_trouble)];
-	int error;
+	int error, times;
 
 	if (carry_state != CARRY_ALONE)
 		return carry_refuse(-EBUSY, "already before a module");
@@ -151,14 +151,25 @@ static int carry_adopt(int descriptor)
 	error = carry_move_hooks(&behind, &front, 1, &carry_moved);
 	if (error)
 		carry_refuse(error, "%d of its files cannot be found", module_refcount(module) - 1);
-	if (!error) {
+	/*
+	 * A call that went straight in may have left a hook behind it, and that
+	 * hook been used since: then the proof is made again. No call goes
+	 * straight in any more, so once is enough but for a file opened just then.
+	 */
+	for (times = 0; !error; times++) {
+		u32 before = carry_moved.files + carry_moved.mappings;
+
 		error = carry_prove_empty(module, true, carry_away_thread(&carry_old), 10000, &carry_proof);
-		if (error)
+		if (error) {
 			carry_refuse(error, "%s stays in it by no gate", carry_proof.who);
-	}
-	/* A call that went straight in may have left a hook behind it. */
-	if (!error)
+			break;
+		}
 		error = carry_move_hooks(&behind, &front, 1, &carry_moved);
+		if (error || before == carry_moved.files + carry_moved.mappings)
+			break;
+		if (times == 5)
+			error = carry_refuse(-EAGAIN, "files of its own keep coming");
+	}
 	if (!error) {
 		carry_state = CARRY_BEFORE;
 		return 0;
@@ -370,20 +381,25 @@ static ssize_t carry_write(struct file *file, const char __user *from, size_t co
 static int carry_tell_proof(char *to, int room, const char *name, const struct carry_proof *proof)
 {
 	return scnprintf(to, room,
-			 "\"%s\": {\"tasks\": %u, \"suspects\": %u, \"left\": %u, \"looks\": %u, \"grace_us\": %llu, \"look_us\": %llu},\n",
-			 name, proof->tasks, proof->suspects, proof->left, proof->looks, proof->grace_us, proof->look_us);
+			 "\"%s\": {\"tasks\": %u, \"suspects\": %u, \"left\": %u, \"looks\": %u, \"beside\": %u, \"grace_us\": %llu, \"look_us\": %llu},\n",
+			 name, proof->tasks, proof->suspects, proof->left, proof->looks, proof->beside,
+			 proof->grace_us, proof->look_us);
 }
 
 static ssize_t carry_read(struct file *file, char __user *to, size_t count, loff_t *position)
 {
 	const int room = PAGE_SIZE;
-	char *text = kmalloc(room, GFP_KERNEL);
+	char *text = kmalloc(room, GFP_KERNEL), *odd;
 	ssize_t answer;
 	int at = 0;
 
 	if (!text)
 		return -ENOMEM;
 	mutex_lock(&carry_steps);
+	/* It may hold a task's name, which may be anything: this must stay JSON. */
+	for (odd = carry_trouble; *odd; odd++)
+		if (*odd == '"' || *odd == '\\' || *odd < ' ')
+			*odd = '?';
 	at += scnprintf(text + at, room - at, "{\"state\": \"%s\", \"next\": %s, \"trouble\": \"%s\",\n",
 			carry_states[carry_state], carry_next ? "true" : "false", carry_trouble);
 	at += scnprintf(text + at, room - at,
@@ -395,10 +411,11 @@ static ssize_t carry_read(struct file *file, char __user *to, size_t count, loff
 	at += carry_tell_proof(text + at, room - at, "proof_front", &carry_proof_front);
 	at += carry_tell_proof(text + at, room - at, "proof_old", &carry_proof_old);
 	at += scnprintf(text + at, room - at,
-			"\"handover\": {\"memories\": %u, \"regions\": %u, \"layers\": %u, \"reshaped\": %u, \"calls_shut_us\": %llu, \"faults_shut_ns\": %llu, \"settle_us\": %llu, \"build_us\": %llu, \"bitmap_bytes\": %llu, \"pages_held\": %llu, \"pages_away\": %llu, \"calls_tries\": %u, \"faults_tries\": %u},\n",
+			"\"handover\": {\"memories\": %u, \"regions\": %u, \"layers\": %u, \"reshaped\": %u, \"calls_shut_us\": %llu, \"faults_shut_ns\": %llu, \"settle_us\": %llu, \"build_us\": %llu, \"bitmap_bytes\": %llu, \"pages_held\": %llu, \"pages_away\": %llu, \"calls_tries\": %u, \"faults_tries\": %u, \"faults_vain_ns\": %llu},\n",
 			carry_told.memories, carry_told.regions, carry_told.layers, carry_told.reshaped,
 			carry_told.calls_shut_us, carry_told.faults_shut_ns, carry_told.settle_us, carry_told.build_us,
-			carry_told.bitmap_bytes, carry_told.pages_held, carry_told.pages_away, carry_told.calls_tries, carry_told.faults_tries);
+			carry_told.bitmap_bytes, carry_told.pages_held, carry_told.pages_away, carry_told.calls_tries, carry_told.faults_tries,
+			carry_told.faults_vain_ns);
 	at += scnprintf(text + at, room - at,
 			"\"gates\": {\"shut_worst_ns\": %llu, \"refused\": %llu, \"faults_waited\": %lld, \"fault_longest_ns\": %lld, \"calls_waited\": %lld, \"call_longest_ns\": %lld}}\n",
 			carry_shut_worst, carry_shut_refused, atomic64_read(&carry_faults.waited),
@@ -465,7 +482,7 @@ module_exit(carry_exit);
 #ifdef CARRY_TESTS
 unsigned int carry_wrong;
 module_param_named(wrong, carry_wrong, uint, 0444);
-MODULE_PARM_DESC(wrong, "for tests: what the hand-over gets wrong: 1 below, 2 zero, 3 written, 4 held");
+MODULE_PARM_DESC(wrong, "for tests: what it gets wrong: 1 below, 2 zero, 3 written, 4 held, 5 interrupts see nothing");
 #endif
 
 MODULE_LICENSE("GPL");
