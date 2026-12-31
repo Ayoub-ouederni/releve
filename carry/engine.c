@@ -88,7 +88,14 @@ static const struct {
 static bool carry_of_the_build(const char *name)
 {
 	static const char *const begins[] = { "__this_module", "__UNIQUE_ID", "__already_done", "__warned", "_rs.",
-					      "__key", "__param", "__compound_literal", "descriptor." };
+					      "__key", "__param", "__compound_literal", "descriptor.",
+#ifdef CARRY_TESTS
+					      /* virtax_host's own test hooks: each module keeps those it has. */
+					      "hold_", "held_reader", "fail_", "failed_batches", "steer_slot", "zaps",
+					      "vmalloc_heap", "probe_stack", "stack_", "refuse_runs_buffer",
+					      "as_loaded_anew",
+#endif
+	};
 	int at;
 
 	for (at = 0; at < ARRAY_SIZE(begins); at++)

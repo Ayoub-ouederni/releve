@@ -445,5 +445,11 @@ static void __exit carry_exit(void)
 
 module_init(carry_init);
 module_exit(carry_exit);
+#ifdef CARRY_TESTS
+unsigned int carry_wrong;
+module_param_named(wrong, carry_wrong, uint, 0444);
+MODULE_PARM_DESC(wrong, "for tests: what the hand-over gets wrong: 1 below, 2 zero, 3 written, 4 held");
+#endif
+
 MODULE_LICENSE("GPL");
 MODULE_DESCRIPTION("Stands before virtax_host while it is changed under running machines");

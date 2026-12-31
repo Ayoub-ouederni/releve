@@ -287,7 +287,7 @@ static int carry_reshape(struct carry_work *work, struct carry_reshaped *one, vo
 	carry_region(is, one->new, writable, u64 *) = one->new_bits + words;
 	if (kinds == 3) {
 		carry_region(is, one->new, below, u64 *) = one->new_bits + 2 * words;
-		memset(one->new_bits + 2 * words, 0xff, words * sizeof(u64));
+		memset(one->new_bits + 2 * words, carry_gets_wrong(below) ? 0 : 0xff, words * sizeof(u64));
 	}
 	work->told->bitmap_bytes += one->bytes;
 	return 0;
@@ -356,7 +356,7 @@ static void carry_change_hands(struct carry_work *work)
 	int which;
 	u32 at;
 
-	for (at = 0; at < work->region_count; at++)
+	for (at = 0; at < work->region_count && !carry_gets_wrong(written); at++)
 		memcpy(work->regions[at].new_bits, work->regions[at].old_bits, work->regions[at].bytes);
 	for (at = 0; at < work->head_count; at++)
 		*(void **)(work->heads[at].memory + CARRY_MEMORY_REGIONS) = work->heads[at].regions;
@@ -370,10 +370,13 @@ static void carry_change_hands(struct carry_work *work)
 	carry_the(from, Memory_all, void *) = NULL;
 	carry_the(to, Region_all, void *) = work->first_region;
 	carry_the(from, Region_all, void *) = NULL;
+	if (carry_gets_wrong(held))
+		carry_the(to, virtax_held, u64)++;
 	/* The limit the old module had before it was lifted; the old one's stays lifted. */
 	carry_the(to, Away_keep, u64) = work->keep;
 	/* A page written as zeros is known by being this very page: the pages change places. */
-	swap(carry_the(to, virtax_zero, struct page *), carry_the(from, virtax_zero, struct page *));
+	if (!carry_gets_wrong(zero))
+		swap(carry_the(to, virtax_zero, struct page *), carry_the(from, virtax_zero, struct page *));
 	/* Counts that must only grow: a name or a writing given twice would be taken for the first. */
 	carry_the(to, names_made, u64) = max(carry_the(to, names_made, u64), carry_the(from, names_made, u64));
 	carry_the(to, virtax_writing, s64) = max(carry_the(to, virtax_writing, s64),

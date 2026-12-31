@@ -74,6 +74,18 @@ struct carry_engine {
 	const struct carry_shape *shape;
 };
 
+/*
+ * What the tests' relay gets wrong when it is told to, each to show that the
+ * tests see it. The relay a host gets has none of this.
+ */
+#ifdef CARRY_TESTS
+enum carry_wrongs { CARRY_WRONG_below = 1, CARRY_WRONG_zero, CARRY_WRONG_written, CARRY_WRONG_held };
+extern unsigned int carry_wrong;
+#define carry_gets_wrong(what) (carry_wrong == CARRY_WRONG_##what)
+#else
+#define carry_gets_wrong(what) false
+#endif
+
 /* gate.c */
 
 /*

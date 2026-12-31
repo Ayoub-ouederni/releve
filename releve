@@ -162,7 +162,7 @@ class Undo(contextlib.AbstractContextManager):
         return False
 
 
-def swap(path, say=print, calls_ms=2000, tries=30, fail_at=0, probation=None):
+def swap(path, say=print, calls_ms=2000, tries=30, fail_at=0, relay=(f"{HERE}/carry/{CARRY}.ko",)):
     """One relief. Returns what it measured; raises Refused with everything as before."""
     if loaded(CARRY) or loaded(RETIRED):
         raise Refused("a relief is under way, or one was left half done: see `releve status`")
@@ -177,7 +177,7 @@ def swap(path, say=print, calls_ms=2000, tries=30, fail_at=0, probation=None):
 
     with Undo(say) as undo:
         since = time.monotonic()
-        run("insmod", f"{HERE}/carry/{CARRY}.ko")
+        run("insmod", *relay)
         undo.then("the relay is unloaded", lambda: run("rmmod", CARRY))
         for _ in range(100):
             if os.path.exists("/dev/virtax-carry"):
@@ -232,8 +232,6 @@ def swap(path, say=print, calls_ms=2000, tries=30, fail_at=0, probation=None):
                 if failure:
                     raise Refused(f"{new['version']} does not take this put-away order (failure {failure}): "
                                   f"a keep of {done['keep']} pages")
-            if probation:
-                probation(module)
         finally:
             module.close()
 
@@ -308,7 +306,7 @@ def main():
             told = swap(options.module or installed_module(), say=say, fail_at=options.fail_at)
             if options.json:
                 print(json.dumps(told))
-    except Refused as error:
+    except (Refused, OSError) as error:
         raise SystemExit(f"releve: refused: {error}")
 
 
