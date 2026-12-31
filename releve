@@ -263,6 +263,9 @@ def swap(path, say=print, calls_ms=2000, tries=30, patience=60, fail_at=0,
         undo.then(*back)
         lap("hand_over_ms", since)
         done = told["handover"]
+        # What a relief takes for itself, while it lasts: the relay, the second module, the structures written anew.
+        done["extra_kib"] = (sum(int(slurp(f"/sys/module/{name}/coresize", 0)) for name in (CARRY, OFFICIAL))
+                             + done["bitmap_bytes"]) >> 10
         say(f"{done['memories']} memories, {done['regions']} regions, {done['layers']} layers handed over"
             + (f", {done['reshaped']} regions written anew" if done["reshaped"] else "")
             + f"; the machines' gate was shut {done['faults_shut_ns'] / 1000:.0f} us")

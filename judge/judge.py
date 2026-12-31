@@ -308,7 +308,7 @@ def judge(count, swaps, modules, memory, seed, out, say=lambda text: print(text,
                 before, look = look, machines.witnesses()
                 looks[kind].append((before, look))
         lasted = sum(end - start for start, end in reliefs)
-        after = available_mib()
+        held_after = status()["holds"]
         lived = life.end(reliefs)
 
         if done and began["loaded"]["build_id"] in modules.values() and now != began["loaded"]["build_id"]:
@@ -319,6 +319,8 @@ def judge(count, swaps, modules, memory, seed, out, say=lambda text: print(text,
         if machines:
             say("taking the machines away")
             machines.clear()
+            time.sleep(3)
+            gone = available_mib()
 
     faults = [one["gates"]["fault_longest_ns"] / 1000 for one in done]
     shut = [one["handover"]["faults_shut_ns"] / 1000 for one in done]
@@ -335,8 +337,9 @@ def judge(count, swaps, modules, memory, seed, out, say=lambda text: print(text,
                     "accesses_that_waited": sum(one["gates"]["faults_waited"] for one in done)},
         "calls_gate_ms": [round(ms, 2) for ms in calls],
         "settled_first": settled, "reads_tried_again": machines.unanswered, "with": spell(looks["with"]), "without": spell(looks["without"]), "life": lived,
-        "memory_mib": {"held_for_machines": holding["in_memory"] >> 20, "free_before": free,
-                       "free_with_machines": with_machines, "free_after_swaps": after},
+        "memory_mib": {"held_for_machines": holding["in_memory"] >> 20, "held_after_reliefs": held_after["in_memory"] >> 20,
+                       "free_before_machines": free, "free_with_machines": with_machines, "free_once_they_are_gone": gone,
+                       "a_relief_itself": round(max((one["handover"]["extra_kib"] for one in done), default=0) / 1024, 1)},
         "kernel_wrong": sorted(wrong_taints() - taints), "ended": status()})
     os.makedirs(out, exist_ok=True)
     stamp = result["when"][:16].replace(":", "")
@@ -356,16 +359,18 @@ def right(result):
 
 def report(result):
     host, swaps, with_, without, gate = (result[key] for key in ("host", "swaps", "with", "without", "gate_us"))
+    memory = result["memory_mib"]
     lived, beside = result["life"]["under_reliefs"], result["life"]["without"]
     rate = lambda spell, us: spell["holds_a_machine_second"][f"over_{us}_us"]
     lines = [
         "", f"{host['processor'] or host['machine']}, {host['cpus']} processors, {host['memory_gib']} GiB, "
             f"Linux {host['kernel']}, " + ("bare metal" if host["bare_metal"] else f"NESTED in {host['virtualization']}"),
-        f"{result['asked']['machines']} machines running throughout, {result['memory_mib']['held_for_machines']} MiB held for them",
+        f"{result['asked']['machines']} machines running throughout, {memory['held_for_machines']} MiB held for them, {memory['held_after_reliefs']} at the end",
         "",
         f"  reliefs done                       {swaps['done']} of {swaps['asked']}, in {swaps['seconds']:.0f} s, {len(swaps['hops'])} different hops",
         f"  regions written in another shape   {swaps['regions_written_anew']}",
-        f"  host memory left, before and after {result['memory_mib']['free_with_machines']} MiB, {result['memory_mib']['free_after_swaps']} MiB",
+        f"  memory a relief takes for itself   {memory['a_relief_itself']} MiB, while it lasts",
+        f"  host memory free without machines  {memory['free_before_machines']} MiB before, {memory['free_once_they_are_gone']} MiB after",
         f"  pages read back and checked        {with_['pages_checked']:,}, {with_['bad_pages']} bad",
         f"  captures, clones, hibernations...  {lived['steps']} steps under reliefs, {len(lived['failed'])} failed",
         f"  kernel warnings                    {', '.join(result['kernel_wrong']) or 'none'}"]
