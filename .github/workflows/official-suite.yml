@@ -5,6 +5,7 @@ on:
   push:
     paths: ["carry/**", "releve", "tests/official_suite.sh", ".github/workflows/official-suite.yml"]
   workflow_dispatch:
+concurrency: { group: "${{ github.workflow }}", cancel-in-progress: true }
 jobs:
   suite:
     strategy:

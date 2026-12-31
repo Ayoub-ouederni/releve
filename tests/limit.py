@@ -16,8 +16,10 @@ with files in DIRECTORY (on a disk), and leaves it with none.
     after     with room again the writer goes on, a relief works, and every
               page reads as it was written last
 """
+import contextlib
 import mmap
 import os
+import signal
 import sys
 import threading
 import time
@@ -53,6 +55,7 @@ class Writer:
     def end(self, now=False):
         self.shared[8] = now
         os.waitpid(self.child, 0)
+        self.child = 0
 
     def wrong(self):
         """Pages that do not read as they were written last."""
@@ -100,7 +103,15 @@ def main():
         if pages:
             with open(path, "wb") as file:
                 os.posix_fallocate(file.fileno(), 0, pages * PAGE)
-        if failure := module.order_put_away(path, keep):
+        for _ in range(50):
+            # Busy while pages of what was just removed are still on their way out of the last file.
+            with contextlib.suppress(OSError):
+                failure = module.order_put_away(path, keep)
+                break
+            time.sleep(0.2)
+        else:
+            raise SystemExit("limit: the module stays busy with the last file")
+        if failure:
             raise SystemExit(f"limit: the module does not take the order to put away in {path}: failure {failure}")
 
     def relief():
@@ -154,6 +165,8 @@ def main():
         check("after: every page as it was written last", not (wrong := writer.wrong()), f"{len(wrong)} pages")
     finally:
         if writer:
+            if writer.child:
+                os.kill(writer.child, signal.SIGKILL)
             order(paths[1] if os.path.exists(paths[1]) else paths[0], releve.NO_LIMIT)
             writer.region.remove()
         order("", releve.NO_LIMIT)

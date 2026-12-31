@@ -4,6 +4,7 @@ name: x86-64
 on:
   push:
   workflow_dispatch:
+concurrency: { group: "${{ github.workflow }}", cancel-in-progress: true }
 jobs:
   hops:
     runs-on: ubuntu-24.04

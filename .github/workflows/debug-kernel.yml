@@ -7,6 +7,7 @@ on:
   workflow_dispatch:
 env:
   LINUX: "7.0"
+concurrency: { group: "${{ github.workflow }}", cancel-in-progress: true }
 jobs:
   kasan:
     runs-on: ubuntu-24.04

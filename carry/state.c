@@ -278,23 +278,26 @@ static u64 carry_limit_for(u64 pages)
  * Lifts the limit on memory for the time a hand-over takes, so that no page
  * starts for the put-away file and no fault waits for room. By as much as is
  * needed and no more: a machine that writes faster than this ends is held up
- * again, and the relief tried again. And never by more than the file has room
- * for, or what is held over the limit could not be put away after.
+ * again, and the relief tried again; so it is while what the last relief let
+ * in is not put away yet. And never by more than the file has room for, or
+ * what is held over the limit could not be put away after.
  */
 static int carry_lift_limit(struct carry_work *work)
 {
 	struct carry_engine *from = work->from;
 	u64 held = carry_the(from, virtax_held, u64), slots = carry_the(from, Away_slots, u64);
 	u64 used = READ_ONCE(carry_the(from, Away_used, u64)) + READ_ONCE(carry_the(from, Away_flushing, u64));
-	u64 room = slots > used ? slots - used : 0;
+	u64 room = slots > used ? slots - used : 0, least = carry_limit_for(held + CARRY_LEAST_PAGES), most;
 
 	work->keep = carry_the(from, Away_keep, u64);
 	if (work->keep == CARRY_NO_LIMIT || carry_limit_for(held + CARRY_SPARE_PAGES) <= work->keep)
 		return 0;
-	if (carry_limit_for(held + CARRY_LEAST_PAGES) > work->keep + room)
+	if (least > work->keep + room)
 		return carry_not(work, -EBUSY, "the machines hold all they may, and the put-away file is full");
-	smp_store_release(&carry_the(from, Away_keep, u64),
-			  min(carry_limit_for(held + CARRY_SPARE_PAGES), work->keep + room));
+	most = min(carry_limit_for(work->keep + CARRY_SPARE_PAGES), work->keep + room);
+	if (least > most)
+		return carry_not(work, -EAGAIN, "the machines hold more than they may, not put away yet");
+	smp_store_release(&carry_the(from, Away_keep, u64), min(carry_limit_for(held + CARRY_SPARE_PAGES), most));
 	return 0;
 }
 
