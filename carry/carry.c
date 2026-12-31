@@ -390,10 +390,10 @@ static ssize_t carry_read(struct file *file, char __user *to, size_t count, loff
 	at += carry_tell_proof(text + at, room - at, "proof_front", &carry_proof_front);
 	at += carry_tell_proof(text + at, room - at, "proof_old", &carry_proof_old);
 	at += scnprintf(text + at, room - at,
-			"\"handover\": {\"memories\": %u, \"regions\": %u, \"layers\": %u, \"reshaped\": %u, \"calls_shut_us\": %llu, \"faults_shut_ns\": %llu, \"settle_us\": %llu, \"build_us\": %llu, \"bitmap_bytes\": %llu, \"pages_held\": %llu, \"pages_away\": %llu, \"faults_tries\": %u, \"keep\": %llu, \"path\": \"%*pE\"},\n",
+			"\"handover\": {\"memories\": %u, \"regions\": %u, \"layers\": %u, \"reshaped\": %u, \"calls_shut_us\": %llu, \"faults_shut_ns\": %llu, \"settle_us\": %llu, \"build_us\": %llu, \"bitmap_bytes\": %llu, \"pages_held\": %llu, \"pages_away\": %llu, \"calls_tries\": %u, \"faults_tries\": %u, \"keep\": %llu, \"path\": \"%*pE\"},\n",
 			carry_told.memories, carry_told.regions, carry_told.layers, carry_told.reshaped,
 			carry_told.calls_shut_us, carry_told.faults_shut_ns, carry_told.settle_us, carry_told.build_us,
-			carry_told.bitmap_bytes, carry_told.pages_held, carry_told.pages_away, carry_told.faults_tries,
+			carry_told.bitmap_bytes, carry_told.pages_held, carry_told.pages_away, carry_told.calls_tries, carry_told.faults_tries,
 			carry_told.keep, (int)strlen(carry_told.path), carry_told.path);
 	at += scnprintf(text + at, room - at,
 			"\"gates\": {\"shut_worst_ns\": %llu, \"refused\": %llu, \"faults_waited\": %lld, \"fault_longest_ns\": %lld, \"calls_waited\": %lld, \"call_longest_ns\": %lld}}\n",

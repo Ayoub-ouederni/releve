@@ -433,6 +433,28 @@ static bool carry_close_faults(struct carry_work *work)
 }
 
 /*
+ * The same for calls. One may last seconds (a merge that reads its layers
+ * back from the file) and every other call of the worker's waits outside
+ * while the gate is closed on it: so never for longer than a tenth of a
+ * second, and then as long open.
+ */
+static bool carry_close_calls(struct carry_work *work, u32 most_ms)
+{
+	u64 until = ktime_get_ns() + (u64)most_ms * NSEC_PER_MSEC;
+	u32 patience_ms = 5;
+
+	for (;;) {
+		work->told->calls_tries++;
+		if (carry_close(&carry_calls, patience_ms * USEC_PER_MSEC))
+			return true;
+		if (ktime_get_ns() >= until)
+			return false;
+		msleep(patience_ms);
+		patience_ms = min(2 * patience_ms, 100);
+	}
+}
+
+/*
  * Hands everything over from the module behind to another that holds
  * nothing. Whatever stops it before the last step leaves the machines with
  * the module they had, as they were. `fail_at` stops it on purpose, for the
@@ -450,7 +472,7 @@ int carry_hand_over(struct carry_engine *from, struct carry_engine *to, u32 call
 	strscpy(told->path, from->variable[CARRY_Away_path], sizeof(told->path));
 	if (!carry_holds_nothing(to))
 		return carry_not(&work, -EBUSY, "the module to take over holds something");
-	if (!carry_close(&carry_calls, (u64)calls_ms * 1000))
+	if (!carry_close_calls(&work, calls_ms))
 		return carry_not(&work, -EAGAIN, "a call to the module has not ended within %u ms", calls_ms);
 	carry_unlimit(&work);
 	error = fail_at == 1 ? carry_not(&work, -EIO, "stopped on purpose at step 1") : carry_settle(&work);

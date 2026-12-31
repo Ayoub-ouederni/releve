@@ -184,7 +184,7 @@ struct carry_handover {
 	u32 memories, regions, layers, reshaped;
 	u64 calls_shut_us, faults_shut_ns, settle_us, build_us;
 	u64 bitmap_bytes, pages_held, pages_away;
-	u32 faults_tries;
+	u32 calls_tries, faults_tries;
 	/* The put-away order the new module goes on with: the limit in pages, and the file. */
 	u64 keep;
 	char path[256];
