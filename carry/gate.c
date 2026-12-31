@@ -92,6 +92,26 @@ void carry_leave(struct carry_gate *gate, struct carry_visit *visit)
 }
 
 /*
+ * Closes the gate at a moment nobody is inside, if there is one within
+ * `most_us`. It stays open until then: nobody waits for anybody to leave.
+ */
+bool carry_close_empty(struct carry_gate *gate, u64 most_us)
+{
+	u64 until = ktime_get_ns() + most_us * NSEC_PER_USEC;
+	s64 nobody;
+
+	do {
+		nobody = 0;
+		if (atomic64_try_cmpxchg_acquire(&gate->word, &nobody, CARRY_CLOSED)) {
+			gate->closed_at = ktime_get_ns();
+			return true;
+		}
+		usleep_range(20, 50);
+	} while (ktime_get_ns() < until);
+	return false;
+}
+
+/*
  * Closes the gate and waits at most `most_us` for whoever is inside to leave.
  * True: it is closed and nobody is inside. False: it is open again, as if it
  * had never closed.

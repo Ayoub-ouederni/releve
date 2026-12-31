@@ -16,6 +16,7 @@
 #include <linux/ktime.h>
 #include <linux/mount.h>
 #include <linux/mutex.h>
+#include <linux/sizes.h>
 #include <linux/slab.h>
 #include <linux/xarray.h>
 
@@ -203,12 +204,29 @@ static int carry_sound(struct carry_work *work)
 	return 0;
 }
 
+/* How many layers a module has now, by its own list. */
+u32 carry_layers_now(const struct carry_engine *engine)
+{
+	struct mutex *lock = engine->variable[CARRY_virtax_mutex];
+	void *layer;
+	u32 count = 0;
+
+	mutex_lock(lock);
+	for (layer = carry_the(engine, Layer_all, void *); layer; layer = carry_pointer(layer, CARRY_LAYER_NEXT))
+		count++;
+	mutex_unlock(lock);
+	return count;
+}
+
 /*
- * No limit on memory for the time it takes, so that no page starts for the
- * put-away file and no fault waits for room; then waits for the pages on
- * their way to be written and let go of, and for the module's own thread to
- * be back asleep. The limit is the new module's from the hand-over on.
+ * Waits for the pages on their way to the put-away file to be written and let
+ * go of, and for the module's own thread to be back asleep. The limit on
+ * memory is lifted meanwhile (carry_lift_limit). On a slow disk that takes a
+ * while, and calls wait: a tenth of a second at first, and twice as long each
+ * time it is tried again.
  */
+static u32 carry_settle_ms = 100;
+
 static int carry_settle(struct carry_work *work)
 {
 	struct carry_engine *from = work->from;
@@ -217,12 +235,17 @@ static int carry_settle(struct carry_work *work)
 	struct mutex *lock = from->variable[CARRY_virtax_mutex];
 	u64 began = ktime_get_ns();
 	bool still;
+	int error;
 
 	if (!loop)
 		return carry_not(work, -ENOENT, "the put-away thread's loop is not found");
 	do {
-		if (ktime_get_ns() - began > 20 * NSEC_PER_SEC)
-			return carry_not(work, -EBUSY, "pages stay on their way to the put-away file");
+		if (ktime_get_ns() - began > (u64)carry_settle_ms * NSEC_PER_MSEC) {
+			error = carry_not(work, -EAGAIN, "pages are still on their way to the put-away file after %u ms",
+					  carry_settle_ms);
+			carry_settle_ms = min(2 * carry_settle_ms, 5000);
+			return error;
+		}
 		atomic64_inc(from->variable[CARRY_virtax_away_generation]);
 		wake_up_all(from->variable[CARRY_virtax_away_room_queue]);
 		atomic_set(from->variable[CARRY_virtax_away_flushing], 1);
@@ -241,10 +264,33 @@ static int carry_settle(struct carry_work *work)
 	return 0;
 }
 
-static void carry_unlimit(struct carry_work *work)
+/* How much more than their limit machines may hold for the time it is lifted: 64 MiB. */
+#define CARRY_SPARE_PAGES (SZ_64M >> PAGE_SHIFT)
+#define CARRY_LEAST_MARGIN 2048
+
+/*
+ * Lifts the limit on memory for the time a hand-over takes, so that no page
+ * starts for the put-away file and no fault waits for room. By so much and no
+ * more: a machine that writes faster than this ends is held up again, and the
+ * relief refused. The module puts pages away from some margin under its limit
+ * on (Away.zig, margin), which is added. With the file full, what is held over
+ * the limit could not be put away after: then it is not lifted at all.
+ */
+static int carry_lift_limit(struct carry_work *work)
 {
-	work->keep = carry_the(work->from, Away_keep, u64);
-	smp_store_release(&carry_the(work->from, Away_keep, u64), CARRY_NO_LIMIT);
+	struct carry_engine *from = work->from;
+	u64 keep = carry_the(from, Away_keep, u64), held = carry_the(from, virtax_held, u64);
+	u64 most = max(keep, held) + CARRY_SPARE_PAGES;
+
+	work->keep = keep;
+	if (keep == CARRY_NO_LIMIT)
+		return 0;
+	if (held + min(keep / 8, CARRY_SPARE_PAGES) >= keep &&
+	    READ_ONCE(carry_the(from, Away_used, u64)) + READ_ONCE(carry_the(from, Away_flushing, u64)) >=
+		    carry_the(from, Away_slots, u64))
+		return carry_not(work, -EBUSY, "the put-away file is full, and the machines hold all they may");
+	smp_store_release(&carry_the(from, Away_keep, u64), most + most / 63 + CARRY_LEAST_MARGIN);
+	return 0;
 }
 
 static void carry_kick(struct carry_engine *engine)
@@ -372,8 +418,9 @@ static void carry_change_hands(struct carry_work *work)
 	carry_the(from, Region_all, void *) = NULL;
 	if (carry_gets_wrong(held))
 		carry_the(to, virtax_held, u64)++;
-	/* The limit the old module had before it was lifted; the old one's stays lifted. */
+	/* The limit the old module had before it was lifted; the old one, which holds nothing now, has none. */
 	carry_the(to, Away_keep, u64) = work->keep;
+	carry_the(from, Away_keep, u64) = CARRY_NO_LIMIT;
 	/* A page written as zeros is known by being this very page: the pages change places. */
 	if (!carry_gets_wrong(zero))
 		swap(carry_the(to, virtax_zero, struct page *), carry_the(from, virtax_zero, struct page *));
@@ -435,8 +482,9 @@ static bool carry_close_faults(struct carry_work *work)
 /*
  * The same for calls. One may last seconds (a merge that reads its layers
  * back from the file) and every other call of the worker's waits outside
- * while the gate is closed on it: so never for longer than a tenth of a
- * second, and then as long open.
+ * while the gate is closed on it. So it is closed at a moment without a call,
+ * and only when there is none for a fifth of a second does it close on the
+ * calls inside, for a tenth of a second at the most.
  */
 static bool carry_close_calls(struct carry_work *work, u32 most_ms)
 {
@@ -445,11 +493,11 @@ static bool carry_close_calls(struct carry_work *work, u32 most_ms)
 
 	for (;;) {
 		work->told->calls_tries++;
-		if (carry_close(&carry_calls, patience_ms * USEC_PER_MSEC))
+		if (carry_close_empty(&carry_calls, 200 * USEC_PER_MSEC) ||
+		    carry_close(&carry_calls, patience_ms * USEC_PER_MSEC))
 			return true;
 		if (ktime_get_ns() >= until)
 			return false;
-		msleep(patience_ms);
 		patience_ms = min(2 * patience_ms, 100);
 	}
 }
@@ -474,8 +522,9 @@ int carry_hand_over(struct carry_engine *from, struct carry_engine *to, u32 call
 		return carry_not(&work, -EBUSY, "the module to take over holds something");
 	if (!carry_close_calls(&work, calls_ms))
 		return carry_not(&work, -EAGAIN, "a call to the module has not ended within %u ms", calls_ms);
-	carry_unlimit(&work);
-	error = fail_at == 1 ? carry_not(&work, -EIO, "stopped on purpose at step 1") : carry_settle(&work);
+	error = carry_lift_limit(&work);
+	if (!error)
+		error = fail_at == 1 ? carry_not(&work, -EIO, "stopped on purpose at step 1") : carry_settle(&work);
 	if (error)
 		goto open;
 

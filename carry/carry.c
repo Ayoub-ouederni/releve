@@ -386,6 +386,8 @@ static ssize_t carry_read(struct file *file, char __user *to, size_t count, loff
 	at += scnprintf(text + at, room - at,
 			"\"moved\": {\"files\": %u, \"mappings\": %u, \"programs\": %u, \"rounds\": %u},\n",
 			carry_moved.files, carry_moved.mappings, carry_moved.programs, carry_moved.rounds);
+	if (carry_state == CARRY_HANDED)
+		at += scnprintf(text + at, room - at, "\"layers_now\": %u,\n", carry_layers_now(carry_behind));
 	at += carry_tell_proof(text + at, room - at, "proof", &carry_proof);
 	at += carry_tell_proof(text + at, room - at, "proof_front", &carry_proof_front);
 	at += carry_tell_proof(text + at, room - at, "proof_old", &carry_proof_old);

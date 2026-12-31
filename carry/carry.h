@@ -124,6 +124,7 @@ bool carry_enter_now(struct carry_gate *gate, struct carry_visit *visit);
 void carry_leave(struct carry_gate *gate, struct carry_visit *visit);
 void carry_wait_outside(struct carry_gate *gate);
 bool carry_close(struct carry_gate *gate, u64 most_us);
+bool carry_close_empty(struct carry_gate *gate, u64 most_us);
 u64 carry_open(struct carry_gate *gate);
 
 /* front.c: what the kernel calls while the gates are there. */
@@ -191,6 +192,7 @@ struct carry_handover {
 };
 
 const struct carry_shape *carry_shape_of(const char *version);
+u32 carry_layers_now(const struct carry_engine *engine);
 int carry_hand_over(struct carry_engine *from, struct carry_engine *to, u32 calls_ms, u32 fail_at,
 		    struct carry_handover *told, char *why, int room);
 

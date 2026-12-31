@@ -9,6 +9,10 @@
 #
 # Their tests that need a module built with their test hooks are left out, by
 # their own list. Building takes Rust 1.100 and Zig 0.17.1 in the PATH.
+#
+# Two of their tests ask something of the machine: at least four threads, even
+# on two processors, and mappings of /dev that may be made executable, which
+# a noexec /dev (GitHub's runners have one) refuses.
 cd "$(dirname "$0")/.." || exit 1
 version=0.1.28 source=$PWD/modules/source target=$PWD/modules/target
 suite=$PWD/modules/memory-suite
@@ -28,8 +32,10 @@ shift 2
 skips=()
 while read -r name; do case $name in '' | '#'*) ;; *) skips+=(--skip "$name") ;; esac; done <"$source/worker/kernel/tests/memory/hooked"
 scratch=$(mktemp -d /var/tmp/releve-suite.XXXX)
+if findmnt -no OPTIONS /dev | grep -qw noexec; then mount -o remount,exec /dev; fi
 # Two of their tests only go on for as long as they are told: less than the minutes they have by default.
 env VIRTAX_TRY_QUIET=1 VIRTAX_TRY_DIR="$scratch" VIRTAX_TRY_AWAY_DIR="$scratch" VIRTAX_TRY_FREEZE_SECONDS=30 \
+	VIRTAX_TRY_THREADS="$(($(nproc) > 4 ? $(nproc) : 4))" \
 	VIRTAX_TRY_LOCKING_SECONDS=20 "$suite" --ignored --nocapture --test-threads 1 "${skips[@]}" >"$log" 2>&1 &
 tests=$!
 swaps=0 refused=0

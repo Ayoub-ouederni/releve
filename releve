@@ -79,6 +79,12 @@ def identity(name=OFFICIAL):
     return {"version": slurp(f"/sys/module/{name}/version"), "build_id": build_id(name)}
 
 
+def says_what_it_holds(module, carry):
+    """Whether it owns to having layers when its lists do, which the worker may empty at any time."""
+    before, says, after = carry.tell()["layers_now"], module.held()["layers"], carry.tell()["layers_now"]
+    return says > 0 or not before or not after
+
+
 def installed_module():
     found = glob.glob(f"/lib/modules/{os.uname().release}/**/{OFFICIAL}.ko*", recursive=True)
     if not found:
@@ -257,8 +263,7 @@ def swap(path, say=print, calls_ms=2000, tries=30, patience=60, fail_at=0,
         # Probation: the new module speaks for itself, by its own front door.
         module = Module()
         try:
-            held = module.held()
-            if held["layers"] == 0 and done["layers"]:
+            if not any(says_what_it_holds(module, carry) for _ in range(3)):
                 raise Refused("the new module says it holds nothing")
             if done["path"] or done["keep"] != NO_LIMIT:
                 failure = module.order_put_away(done["path"], done["keep"])
