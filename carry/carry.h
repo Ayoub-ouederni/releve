@@ -24,6 +24,43 @@
 /* The three devices of virtax_host, in the order every table here has them. */
 enum carry_device { CARRY_CONTROL, CARRY_MEMORY, CARRY_STORAGE, CARRY_DEVICES };
 
+/*
+ * Every variable virtax_host has, and what becomes of it when another
+ * virtax_host takes over:
+ *   MOVED   goes to the new module as it is, and is as in a module just
+ *           loaded in the old one;
+ *   EMPTY   must be nothing in the old one first (all of its bytes 0);
+ *   OWN     stays: each module has its own, or it is only a scratch;
+ *   APART   has a rule of its own (state.c).
+ * A module that has a variable not named here is refused: what it means is
+ * not known. `since` marks those only some releases have.
+ */
+#define CARRY_VARIABLES(moved, empty, own, apart)                                                                 \
+	apart(Memory_all, 8) apart(Region_all, 8) moved(Layer_all, 8) empty(Layer_gone, 8)                        \
+	moved(Away_file, 8) moved(Away_reader, 8) moved(Away_states, 8) moved(Away_slots, 8) moved(Away_used, 8)  \
+	moved(Away_path, 4096) apart(Away_keep, 8) moved(Away_cursor, 8) moved(Away_hand, 8) moved(Away_hint, 8)  \
+	moved(Away_pass_began, 8) moved(Away_failed_at, 8)                                                        \
+	empty(Away_pending_len, 8) empty(Away_draining_len, 8) empty(Away_flushing, 8) empty(Away_reading, 8)     \
+	empty(Away_drain_active, 1) empty(Away_failed_with_last, 1)                                               \
+	own(Away_begun, 8) own(Away_ended, 8) own(Away_last_evicted, 8) own(Away_pending, 24576)                  \
+	own(Away_draining, 24576) own(Away_sorted, 8192) own(Away_first_slots, 8192) own(Away_last_slots, 8192)   \
+	own(Away_ranges, 8) own(Away_run, 512) own(Away_shared_by, 2048) own(Away_started, 4)                     \
+	apart(names_made, 8) own(names_load, 8)                                                                   \
+	moved(virtax_held, 8) apart(virtax_writing, 8) apart(virtax_zero, 8) apart(virtax_kept, 65536)            \
+	empty(virtax_away_writers, 4) apart(virtax_away_generation, 8) apart(virtax_away_kicked, 4)               \
+	apart(virtax_away_flushing, 4) own(virtax_away_full, 4) apart(virtax_away_thread, 8)                      \
+	apart(virtax_away_work_queue, 0) apart(virtax_away_room_queue, 0) own(virtax_kept_lock, 0)                \
+	apart(virtax_mutex, 0) own(virtax_taking, 0) apart(virtax_mount, 8) own(virtax_fs, 0)                     \
+	own(virtax_control_device, 0) own(virtax_memory_device, 0) own(virtax_storage_device, 0)                  \
+	own(abi, 4) own(copies_outside_locks, 1)
+
+#define CARRY_NAME_IT(name, size) CARRY_##name,
+enum carry_variable {
+	CARRY_VARIABLES(CARRY_NAME_IT, CARRY_NAME_IT, CARRY_NAME_IT, CARRY_NAME_IT) CARRY_VARIABLE_COUNT
+};
+
+struct carry_shape;
+
 /* One loaded virtax_host: the module, and what the kernel calls it through. */
 struct carry_engine {
 	struct module *module;
@@ -32,6 +69,9 @@ struct carry_engine {
 	const struct vm_operations_struct *mapping;
 	/* The devices' names as the module has them, put back once they are free. */
 	const char *name[CARRY_DEVICES];
+	/* Where each of its variables is, NULL for one its release does not have. */
+	void *variable[CARRY_VARIABLE_COUNT];
+	const struct carry_shape *shape;
 };
 
 /* gate.c */
@@ -84,6 +124,8 @@ struct carry_hooks {
 	struct module *module;
 	const struct file_operations *files[CARRY_DEVICES];
 	const struct vm_operations_struct *mapping;
+	/* What the kernel leaves in a control file's private_data; virtax_host never reads it. */
+	struct miscdevice *control;
 };
 
 struct carry_moved {
@@ -107,6 +149,7 @@ struct carry_proof {
 	char who[TASK_COMM_LEN];
 };
 
+bool carry_sleeps_in(struct task_struct *task, struct module *module, unsigned long function);
 int carry_prove_empty(struct module *target, bool through_gates, const struct task_struct *besides,
 		      u32 most_ms, struct carry_proof *proof);
 
@@ -122,5 +165,21 @@ int carry_rename_devices(struct carry_engine *engine, const char *suffix);
 /* engine.c */
 unsigned long carry_symbol(struct module *module, const char *name);
 int carry_engine_read(struct carry_engine *engine, struct module *module);
+int carry_engine_variables(struct carry_engine *engine, char *why, int room);
+
+/* state.c */
+struct carry_handover {
+	u32 memories, regions, layers, reshaped;
+	u64 calls_shut_us, faults_shut_ns, settle_us, build_us;
+	u64 bitmap_bytes, pages_held, pages_away;
+	u32 faults_tries;
+	/* The put-away order the new module goes on with: the limit in pages, and the file. */
+	u64 keep;
+	char path[256];
+};
+
+const struct carry_shape *carry_shape_of(const char *version);
+int carry_hand_over(struct carry_engine *from, struct carry_engine *to, u32 calls_ms, u32 fail_at,
+		    struct carry_handover *told, char *why, int room);
 
 #endif

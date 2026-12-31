@@ -76,3 +76,84 @@ int carry_engine_read(struct carry_engine *engine, struct module *module)
 	}
 	return 0;
 }
+
+#define CARRY_TELL_IT(name, size) { #name, size },
+static const struct {
+	const char *name;
+	/* In bytes; 0 for one whose size is the kernel's to say (a lock, a device). */
+	u32 size;
+} carry_variables[] = { CARRY_VARIABLES(CARRY_TELL_IT, CARRY_TELL_IT, CARRY_TELL_IT, CARRY_TELL_IT) };
+
+/* What the compiler and the kernel's own macros add to any module. */
+static bool carry_of_the_build(const char *name)
+{
+	static const char *const begins[] = { "__this_module", "__UNIQUE_ID", "__already_done", "__warned", "_rs.",
+					      "__key", "__param", "__compound_literal", "descriptor." };
+	int at;
+
+	for (at = 0; at < ARRAY_SIZE(begins); at++)
+		if (!strncmp(name, begins[at], strlen(begins[at])))
+			return true;
+	return false;
+}
+
+/*
+ * Finds every variable of the module by its name. Every one it has must be
+ * known here, with the size it is known by: the state of a module with one
+ * more, or one of another size, is not one this can carry whole.
+ */
+int carry_engine_variables(struct carry_engine *engine, char *why, int room)
+{
+	struct module *module = engine->module;
+	struct mod_kallsyms *table;
+	int error = 0;
+	u32 at, which;
+
+	engine->shape = carry_shape_of(module->version);
+	if (!engine->shape) {
+		scnprintf(why, room, "the layouts of %s %s are not known", module->name,
+			  module->version ? module->version : "(no version)");
+		return -EOPNOTSUPP;
+	}
+	memset(engine->variable, 0, sizeof(engine->variable));
+	rcu_read_lock();
+	table = rcu_dereference(module->kallsyms);
+	for (at = 1; table && at < table->num_symtab && !error; at++) {
+		const Elf_Sym *symbol = &table->symtab[at];
+		const char *has = table->strtab + symbol->st_name;
+
+		if (symbol->st_shndx == SHN_UNDEF || !symbol->st_size ||
+		    !(within_module_mem_type(symbol->st_value, module, MOD_DATA) ||
+		      within_module_mem_type(symbol->st_value, module, MOD_RO_AFTER_INIT)) ||
+		    carry_of_the_build(has))
+			continue;
+		for (which = 0; which < CARRY_VARIABLE_COUNT; which++) {
+			size_t length = strlen(carry_variables[which].name);
+
+			if (!strncmp(has, carry_variables[which].name, length) &&
+			    (!has[length] || carry_numbered(has + length)))
+				break;
+		}
+		if (which == CARRY_VARIABLE_COUNT) {
+			scnprintf(why, room, "%s has a variable not known here: %s", module->name, has);
+			error = -EOPNOTSUPP;
+		} else if (engine->variable[which] ||
+			   (carry_variables[which].size && carry_variables[which].size != symbol->st_size)) {
+			scnprintf(why, room, "%s's %s is not as known: %llu bytes", module->name, has,
+				  (u64)symbol->st_size);
+			error = -EOPNOTSUPP;
+		} else {
+			engine->variable[which] = (void *)symbol->st_value;
+		}
+	}
+	rcu_read_unlock();
+	for (which = 0; which < CARRY_VARIABLE_COUNT && !error; which++) {
+		/* The three that came with 0.1.27. */
+		if (engine->variable[which] || which == CARRY_Away_failed_with_last || which == CARRY_Away_started ||
+		    which == CARRY_names_load)
+			continue;
+		scnprintf(why, room, "%s has no %s", module->name, carry_variables[which].name);
+		error = -EOPNOTSUPP;
+	}
+	return error;
+}

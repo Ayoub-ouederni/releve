@@ -19,15 +19,17 @@ enum carry_state {
 	CARRY_ALONE, /* loaded, and before nothing */
 	CARRY_BEFORE, /* stands before the module that was there */
 	CARRY_RENAMED, /* and that module has given its name up */
+	CARRY_HANDED, /* and another, loaded under that name, has the machines */
 };
 
-static const char *const carry_states[] = { "alone", "before", "renamed" };
+static const char *const carry_states[] = { "alone", "before", "renamed", "handed" };
 
 static DEFINE_MUTEX(carry_steps);
 static enum carry_state carry_state;
 static struct carry_engine carry_old, carry_new;
 static struct carry_moved carry_moved;
-static struct carry_proof carry_proof, carry_proof_front;
+static struct carry_proof carry_proof, carry_proof_front, carry_proof_old;
+static struct carry_handover carry_told;
 static u64 carry_shut_worst, carry_shut_refused;
 static char carry_trouble[200];
 static atomic_t carry_opened = ATOMIC_INIT(0);
@@ -49,6 +51,7 @@ static void carry_hooks_of(struct carry_hooks *hooks, const struct carry_engine 
 
 	hooks->module = engine->module;
 	hooks->mapping = engine->mapping;
+	hooks->control = engine->device[CARRY_CONTROL];
 	for (at = 0; at < CARRY_DEVICES; at++)
 		hooks->files[at] = engine->files[at];
 }
@@ -59,6 +62,7 @@ static void carry_hooks_front(struct carry_hooks *hooks)
 
 	hooks->module = THIS_MODULE;
 	hooks->mapping = &carry_mapping;
+	hooks->control = NULL;
 	for (at = 0; at < CARRY_DEVICES; at++)
 		hooks->files[at] = &carry_files[at];
 }
@@ -126,6 +130,11 @@ static int carry_adopt(int descriptor)
 		module_put(module);
 		return carry_refuse(error, CARRY_OFFICIAL " is not one this can stand before");
 	}
+	error = carry_engine_variables(&carry_old, carry_trouble, sizeof(carry_trouble));
+	if (error) {
+		module_put(module);
+		return error;
+	}
 	carry_behind = &carry_old;
 	__module_get(THIS_MODULE);
 	carry_hooks_front(&front);
@@ -183,18 +192,94 @@ static int carry_take_name_back(void)
 	return 0;
 }
 
-static int carry_depart(void)
+/* Everything goes from the module behind to the new one, or back; the front stays before both. */
+static int carry_change(struct carry_engine *from, struct carry_engine *to, u32 calls_ms, u32 fail_at)
+{
+	int error = carry_engine_variables(to, carry_trouble, sizeof(carry_trouble));
+
+	if (error)
+		return error;
+	__module_get(to->module);
+	error = carry_hand_over(from, to, calls_ms, fail_at, &carry_told, carry_trouble, sizeof(carry_trouble));
+	if (error)
+		module_put(to->module);
+	return error;
+}
+
+static int carry_give(u32 calls_ms, u32 fail_at)
 {
 	int error;
 
-	if (carry_state != CARRY_BEFORE)
+	if (carry_state != CARRY_RENAMED || !carry_next)
+		return carry_refuse(-EINVAL, "no new module is loaded");
+	error = carry_change(&carry_old, carry_next, calls_ms, fail_at);
+	if (!error)
+		carry_state = CARRY_HANDED;
+	return error;
+}
+
+static int carry_give_back(u32 calls_ms)
+{
+	int error;
+
+	if (carry_state != CARRY_HANDED)
+		return carry_refuse(-EINVAL, "nothing was handed over");
+	error = carry_change(carry_next, &carry_old, calls_ms, 0);
+	if (error)
+		return error;
+	/* One for the old module's stay was taken at the adoption, and one more just now. */
+	module_put(carry_old.module);
+	module_put(carry_next->module);
+	carry_state = CARRY_RENAMED;
+	return 0;
+}
+
+/* The new module's devices take the official names, or give them back. */
+static int carry_name_devices(bool new)
+{
+	int error;
+
+	if (carry_state != CARRY_HANDED)
+		return carry_refuse(-EINVAL, "nothing was handed over");
+	error = carry_rename_devices(new ? &carry_old : carry_next, new ? ".old" : ".new");
+	if (!error)
+		error = carry_rename_devices(new ? carry_next : &carry_old, "");
+	return error ? carry_refuse(error, "the devices keep their names") : 0;
+}
+
+/*
+ * The front goes: every hook leads straight to the module that has the
+ * machines. After a hand-over, nobody must be left in the old module
+ * either: it was entered by the gates alone, and those were empty when it
+ * changed, but for its own thread and for a worker of the kernel's that may
+ * still have been returning from its last work for it.
+ */
+static int carry_depart(void)
+{
+	bool handed = carry_state == CARRY_HANDED;
+	struct module *new = handed ? carry_next->module : NULL;
+	int error, at;
+
+	if (carry_state != CARRY_BEFORE && !handed)
 		return carry_refuse(-EINVAL, "not a time to leave");
+	/* Nobody opens the old module's devices any more: it holds nothing. */
+	for (at = 0; handed && at < CARRY_DEVICES; at++)
+		smp_store_release(&carry_old.device[at]->fops, NULL);
 	error = carry_step_back();
 	if (error)
 		return error;
+	if (handed) {
+		error = carry_prove_empty(carry_old.module, false, carry_away_thread(&carry_old), 10000,
+					  &carry_proof_old);
+		if (error)
+			return carry_refuse(error, "%s is still in the old module", carry_proof_old.who);
+	}
 	carry_state = CARRY_ALONE;
+	WRITE_ONCE(carry_expecting, false);
 	carry_behind = NULL;
+	carry_next = NULL;
 	module_put(carry_old.module);
+	module_put(new);
 	module_put(THIS_MODULE);
 	return 0;
 }
@@ -226,7 +311,7 @@ static int carry_try_gates(int times)
 
 static int carry_command(char *command)
 {
-	int number;
+	int number, second;
 
 	carry_trouble[0] = 0;
 	if (sscanf(command, "adopt %d", &number) == 1)
@@ -237,6 +322,14 @@ static int carry_command(char *command)
 		return carry_give_name_up();
 	if (!strcmp(command, "unrename"))
 		return carry_take_name_back();
+	if (sscanf(command, "hand-over %d %d", &number, &second) == 2)
+		return carry_give(number, second);
+	if (sscanf(command, "hand-back %d", &number) == 1)
+		return carry_give_back(number);
+	if (!strcmp(command, "name-devices"))
+		return carry_name_devices(true);
+	if (!strcmp(command, "unname-devices"))
+		return carry_name_devices(false);
 	if (!strcmp(command, "leave"))
 		return carry_depart();
 	return -EINVAL;
@@ -282,6 +375,13 @@ static ssize_t carry_read(struct file *file, char __user *to, size_t count, loff
 			carry_moved.files, carry_moved.mappings, carry_moved.programs, carry_moved.rounds);
 	at += carry_tell_proof(text + at, room - at, "proof", &carry_proof);
 	at += carry_tell_proof(text + at, room - at, "proof_front", &carry_proof_front);
+	at += carry_tell_proof(text + at, room - at, "proof_old", &carry_proof_old);
+	at += scnprintf(text + at, room - at,
+			"\"handover\": {\"memories\": %u, \"regions\": %u, \"layers\": %u, \"reshaped\": %u, \"calls_shut_us\": %llu, \"faults_shut_ns\": %llu, \"settle_us\": %llu, \"build_us\": %llu, \"bitmap_bytes\": %llu, \"pages_held\": %llu, \"pages_away\": %llu, \"faults_tries\": %u, \"keep\": %llu, \"path\": \"%*pE\"},\n",
+			carry_told.memories, carry_told.regions, carry_told.layers, carry_told.reshaped,
+			carry_told.calls_shut_us, carry_told.faults_shut_ns, carry_told.settle_us, carry_told.build_us,
+			carry_told.bitmap_bytes, carry_told.pages_held, carry_told.pages_away, carry_told.faults_tries,
+			carry_told.keep, (int)strlen(carry_told.path), carry_told.path);
 	at += scnprintf(text + at, room - at,
 			"\"gates\": {\"shut_worst_ns\": %llu, \"refused\": %llu, \"faults_waited\": %lld, \"fault_longest_ns\": %lld, \"calls_waited\": %lld, \"call_longest_ns\": %lld}}\n",
 			carry_shut_worst, carry_shut_refused, atomic64_read(&carry_faults.waited),

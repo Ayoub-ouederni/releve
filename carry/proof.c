@@ -137,6 +137,41 @@ static enum carry_seen carry_unwound(const struct carry_look *look)
 	return CARRY_OUTSIDE;
 }
 
+/*
+ * Whether the task sleeps, and all it does in the module is wait in
+ * `function`: it is in none of what `function` calls.
+ */
+bool carry_sleeps_in(struct task_struct *task, struct module *module, unsigned long function)
+{
+	struct carry_look look = { .task = task, .target = module };
+	unsigned long size = 0, before;
+	struct mod_kallsyms *table;
+	static unsigned long calls[96];
+	bool found = false;
+	int count, at;
+
+	rcu_read_lock();
+	table = rcu_dereference(module->kallsyms);
+	for (at = 1; table && at < table->num_symtab; at++)
+		if (table->symtab[at].st_value == function && table->symtab[at].st_size)
+			size = table->symtab[at].st_size;
+	rcu_read_unlock();
+	before = READ_ONCE(task->nvcsw) + READ_ONCE(task->nivcsw);
+	smp_rmb();
+	if (!size || READ_ONCE(task->on_cpu) || (READ_ONCE(task->on_rq) && !READ_ONCE(task->se.sched_delayed)))
+		return false;
+	count = stack_trace_save_tsk(task, calls, ARRAY_SIZE(calls), 0);
+	for (at = 0; at < count; at++) {
+		if (!carry_code(&look, calls[at]))
+			continue;
+		if (calls[at] - function >= size)
+			return false;
+		found = true;
+	}
+	smp_rmb();
+	return found && !READ_ONCE(task->on_cpu) && READ_ONCE(task->nvcsw) + READ_ONCE(task->nivcsw) == before;
+}
+
 static unsigned long carry_switches(const struct task_struct *task)
 {
 	return READ_ONCE(task->nvcsw) + READ_ONCE(task->nivcsw);

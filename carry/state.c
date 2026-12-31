@@ -1,0 +1,493 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * The hand-over: everything virtax_host holds for the running machines goes
+ * from one loaded module to another, and is written anew where the two do
+ * not shape it alike.
+ *
+ * Machines run through all of it but the last step, and that one only holds
+ * up a machine that touches, just then, a page it has no mapping of. All
+ * that takes time is done before: the pages on their way to the put-away
+ * file are waited for, and every structure to be reshaped is written beside
+ * the old one. What is left for the last step is to change some pointers
+ * and copy the bitmaps that a fault may still have changed.
+ */
+#include <linux/delay.h>
+#include <linux/fs.h>
+#include <linux/ktime.h>
+#include <linux/mount.h>
+#include <linux/mutex.h>
+#include <linux/slab.h>
+#include <linux/xarray.h>
+
+#include "carry.h"
+#include "layouts.h"
+
+#define CARRY_FIELD_NAME(name, size) CARRY_REGION_##name,
+enum carry_region_field { CARRY_REGION_FIELDS(CARRY_FIELD_NAME) CARRY_REGION_FIELD_COUNT };
+
+#define CARRY_FIELD_SIZE(name, size) size,
+static const u8 carry_region_sizes[] = { CARRY_REGION_FIELDS(CARRY_FIELD_SIZE) };
+
+struct carry_shape {
+	u16 size;
+	s16 at[CARRY_REGION_FIELD_COUNT];
+};
+
+static const struct carry_shape carry_shapes[] = { CARRY_SHAPES };
+
+static const struct {
+	const char *version;
+	u8 shape;
+} carry_releases[] = { CARRY_RELEASES };
+
+#define CARRY_NO_LIMIT U64_MAX
+#define CARRY_IS_MOVED(name, size) [CARRY_##name] = size,
+#define CARRY_IS_NOT(name, size)
+static const u32 carry_moved_sizes[CARRY_VARIABLE_COUNT] = {
+	CARRY_VARIABLES(CARRY_IS_MOVED, CARRY_IS_NOT, CARRY_IS_NOT, CARRY_IS_NOT)
+};
+static const u32 carry_empty_sizes[CARRY_VARIABLE_COUNT] = {
+	CARRY_VARIABLES(CARRY_IS_NOT, CARRY_IS_MOVED, CARRY_IS_NOT, CARRY_IS_NOT)
+};
+
+const struct carry_shape *carry_shape_of(const char *version)
+{
+	int at;
+
+	for (at = 0; version && at < ARRAY_SIZE(carry_releases); at++)
+		if (!strcmp(version, carry_releases[at].version))
+			return &carry_shapes[carry_releases[at].shape];
+	return NULL;
+}
+
+#define carry_the(engine, name, type) (*(type *)(engine)->variable[CARRY_##name])
+
+static void *carry_pointer(const void *object, int at)
+{
+	return READ_ONCE(*(void **)(object + at));
+}
+
+static u32 carry_word(const void *object, int at)
+{
+	return READ_ONCE(*(u32 *)(object + at));
+}
+
+static void *carry_region_at(const struct carry_shape *shape, void *region, enum carry_region_field field)
+{
+	return region + shape->at[field];
+}
+
+#define carry_region(shape, region, field, type) (*(type *)carry_region_at(shape, region, CARRY_REGION_##field))
+
+/* One region written anew: `old` is let go of once the hand-over is done. */
+struct carry_reshaped {
+	void *old, *new;
+	u64 *old_bits, *new_bits;
+	size_t bytes;
+};
+
+struct carry_work {
+	struct carry_engine *from, *to;
+	struct carry_handover *told;
+	struct carry_reshaped *regions;
+	u32 region_count;
+	/* Each memory whose list of regions begins elsewhere now, and where. */
+	struct { void *memory, *regions; } *heads;
+	u32 head_count;
+	void *first_region;
+	u64 keep;
+	char *why;
+	int room;
+};
+
+static __printf(3, 4) int carry_not(struct carry_work *work, int error, const char *format, ...)
+{
+	va_list arguments;
+
+	va_start(arguments, format);
+	vscnprintf(work->why, work->room, format, arguments);
+	va_end(arguments);
+	return error;
+}
+
+static bool carry_all_zero(const struct carry_engine *engine, const u32 *sizes)
+{
+	int which;
+
+	for (which = 0; which < CARRY_VARIABLE_COUNT; which++)
+		if (sizes[which] && engine->variable[which] &&
+		    memchr_inv(engine->variable[which], 0, sizes[which]))
+			return false;
+	return true;
+}
+
+/* Pages kept by slot until their batch is written: none. An empty place keeps its last slot's number. */
+static bool carry_keeps_none(const struct carry_engine *engine)
+{
+	const struct { u64 slot; struct page *page; } *kept = engine->variable[CARRY_virtax_kept];
+	u32 at;
+
+	for (at = 0; at < 4096; at++)
+		if (READ_ONCE(kept[at].page))
+			return false;
+	return true;
+}
+
+/* As a module just loaded, or one everything was taken from. */
+static bool carry_holds_nothing(const struct carry_engine *engine)
+{
+	return carry_all_zero(engine, carry_moved_sizes) && carry_all_zero(engine, carry_empty_sizes) &&
+	       carry_keeps_none(engine) &&
+	       !carry_the(engine, Memory_all, void *) && !carry_the(engine, Region_all, void *) &&
+	       carry_the(engine, Away_keep, u64) == CARRY_NO_LIMIT;
+}
+
+static struct super_block *carry_super(const struct carry_engine *engine)
+{
+	return carry_the(engine, virtax_mount, struct vfsmount *)->mnt_sb;
+}
+
+/*
+ * Walks all the module holds and checks what must be true of it, by the
+ * layout it is thought to have: were the layout another, this would not add
+ * up. Both the module's lock and the calls' gate are held.
+ */
+static int carry_sound(struct carry_work *work)
+{
+	struct carry_engine *engine = work->from;
+	const struct carry_shape *shape = engine->shape;
+	struct super_block *super = carry_super(engine), *other = carry_super(work->to);
+	void *memory, *region, *layer;
+	u32 mapped = 0, placed = 0;
+
+	for (layer = carry_the(engine, Layer_all, void *); layer; layer = carry_pointer(layer, CARRY_LAYER_NEXT)) {
+		if (READ_ONCE(*(u8 *)(layer + CARRY_LAYER_LISTED)) != 1 || !carry_word(layer, CARRY_LAYER_REFS) ||
+		    carry_word(layer, CARRY_LAYER_MERGING) || !carry_pointer(layer, CARRY_LAYER_STORE))
+			return carry_not(work, -EUCLEAN, "layer %u is not one", work->told->layers);
+		work->told->layers++;
+	}
+	for (region = carry_the(engine, Region_all, void *); region;
+	     region = carry_region(shape, region, next, void *)) {
+		u64 pages = carry_region(shape, region, pages, u64), words = carry_region(shape, region, words, u64);
+		u64 *written = carry_region(shape, region, written, u64 *);
+		void *chain = carry_region(shape, region, chain, void *);
+		u32 depth = carry_word(chain, CARRY_CHAIN_DEPTH);
+
+		if (words != DIV_ROUND_UP(pages, 64) || carry_region(shape, region, writable, u64 *) != written + words ||
+		    (shape->at[CARRY_REGION_below] >= 0 &&
+		     carry_region(shape, region, below, u64 *) != written + 2 * words) ||
+		    !carry_region(shape, region, table, void *) || !depth || depth > CARRY_CHAIN_MOST ||
+		    carry_region(shape, region, pins, u32) || carry_region(shape, region, listing, u32) ||
+		    carry_region(shape, region, writing, u32) ||
+		    (shape->at[CARRY_REGION_freezing] >= 0 && carry_region(shape, region, freezing, u32)))
+			return carry_not(work, -EUCLEAN, "region %u is not one, or a call is in it", work->told->regions);
+		mapped += carry_region(shape, region, memory, void *) != NULL;
+		work->told->regions++;
+	}
+	for (memory = carry_the(engine, Memory_all, void *); memory;
+	     memory = carry_pointer(memory, CARRY_MEMORY_NEXT)) {
+		struct inode *inode = carry_pointer(memory, CARRY_MEMORY_INODE);
+
+		if ((inode->i_sb != super && inode->i_sb != other) || carry_word(memory, CARRY_MEMORY_LAYING))
+			return carry_not(work, -EUCLEAN, "memory %u is not one, or a call is in it", work->told->memories);
+		for (region = carry_pointer(memory, CARRY_MEMORY_REGIONS); region;
+		     region = carry_region(shape, region, sibling, void *)) {
+			if (carry_region(shape, region, memory, void *) != memory || placed++ > mapped)
+				return carry_not(work, -EUCLEAN, "a region of memory %u is another's",
+						 work->told->memories);
+		}
+		work->told->memories++;
+	}
+	if (placed != mapped)
+		return carry_not(work, -EUCLEAN, "%u regions are in a memory, %u are found there", mapped, placed);
+	return 0;
+}
+
+/*
+ * No limit on memory for the time it takes, so that no page starts for the
+ * put-away file and no fault waits for room; then waits for the pages on
+ * their way to be written and let go of, and for the module's own thread to
+ * be back asleep. The limit is the new module's from the hand-over on.
+ */
+static int carry_settle(struct carry_work *work)
+{
+	struct carry_engine *from = work->from;
+	unsigned long loop = carry_symbol(from->module, "virtax_away_loop");
+	struct task_struct *thread = carry_the(from, virtax_away_thread, struct task_struct *);
+	struct mutex *lock = from->variable[CARRY_virtax_mutex];
+	u64 began = ktime_get_ns();
+	bool still;
+
+	if (!loop)
+		return carry_not(work, -ENOENT, "the put-away thread's loop is not found");
+	do {
+		if (ktime_get_ns() - began > 20 * NSEC_PER_SEC)
+			return carry_not(work, -EBUSY, "pages stay on their way to the put-away file");
+		atomic64_inc(from->variable[CARRY_virtax_away_generation]);
+		wake_up_all(from->variable[CARRY_virtax_away_room_queue]);
+		atomic_set(from->variable[CARRY_virtax_away_flushing], 1);
+		wake_up(from->variable[CARRY_virtax_away_work_queue]);
+		usleep_range(100, 300);
+		mutex_lock(lock);
+		still = !atomic_read(from->variable[CARRY_virtax_away_flushing]) &&
+			!READ_ONCE(carry_the(from, Away_pending_len, u64)) &&
+			!READ_ONCE(carry_the(from, Away_draining_len, u64)) &&
+			!READ_ONCE(carry_the(from, Away_flushing, u64)) &&
+			!READ_ONCE(carry_the(from, Away_drain_active, u8)) &&
+			carry_keeps_none(from) && carry_sleeps_in(thread, from->module, loop);
+		mutex_unlock(lock);
+	} while (!still);
+	work->told->settle_us = (ktime_get_ns() - began) / NSEC_PER_USEC;
+	return 0;
+}
+
+static void carry_unlimit(struct carry_work *work)
+{
+	work->keep = carry_the(work->from, Away_keep, u64);
+	smp_store_release(&carry_the(work->from, Away_keep, u64), CARRY_NO_LIMIT);
+}
+
+static void carry_kick(struct carry_engine *engine)
+{
+	atomic_set(engine->variable[CARRY_virtax_away_kicked], 1);
+	wake_up(engine->variable[CARRY_virtax_away_work_queue]);
+}
+
+/*
+ * Writes one region in the new shape. A field both shapes have goes to its
+ * new place; the two only some releases have go by a rule of their own:
+ *
+ *   freezing  0, since no call is in the module.
+ *   below     the pages the region may map from a layer under its own. A
+ *             release without it unmaps such a page whenever anything maps
+ *             it. Going to one that has it, every bit is set: nothing says
+ *             which pages are mapped so, and a bit too many costs one
+ *             unmapping more, where a bit missing would leave a machine
+ *             reading, for good and with no error, a page it has since
+ *             written. Going to one without it, it is left out.
+ */
+static int carry_reshape(struct carry_work *work, struct carry_reshaped *one, void *old)
+{
+	const struct carry_shape *was = work->from->shape, *is = work->to->shape;
+	u64 words = carry_region(was, old, words, u64);
+	u32 kinds = is->at[CARRY_REGION_below] >= 0 ? 3 : 2;
+	int field;
+
+	one->old = old;
+	one->old_bits = carry_region(was, old, written, u64 *);
+	one->bytes = 2 * words * sizeof(u64);
+	one->new = kvzalloc(is->size, GFP_KERNEL);
+	one->new_bits = kvcalloc(kinds * words, sizeof(u64), GFP_KERNEL);
+	if (!one->new || !one->new_bits)
+		return -ENOMEM;
+	for (field = 0; field < CARRY_REGION_FIELD_COUNT; field++)
+		if (was->at[field] >= 0 && is->at[field] >= 0)
+			memcpy(one->new + is->at[field], old + was->at[field], carry_region_sizes[field]);
+	carry_region(is, one->new, written, u64 *) = one->new_bits;
+	carry_region(is, one->new, writable, u64 *) = one->new_bits + words;
+	if (kinds == 3) {
+		carry_region(is, one->new, below, u64 *) = one->new_bits + 2 * words;
+		memset(one->new_bits + 2 * words, 0xff, words * sizeof(u64));
+	}
+	work->told->bitmap_bytes += one->bytes;
+	return 0;
+}
+
+/* Writes every region anew, beside the old ones, with the links between them. */
+static int carry_build(struct carry_work *work)
+{
+	const struct carry_shape *was = work->from->shape, *is = work->to->shape;
+	struct carry_handover *told = work->told;
+	u64 began = ktime_get_ns();
+	void *region, *memory;
+	DEFINE_XARRAY(places);
+	int error = 0;
+	u32 at;
+
+	work->first_region = carry_the(work->from, Region_all, void *);
+	if (was == is)
+		return 0;
+	work->regions = kvcalloc(told->regions + 1, sizeof(*work->regions), GFP_KERNEL);
+	work->heads = kvcalloc(told->memories + 1, sizeof(*work->heads), GFP_KERNEL);
+	if (!work->regions || !work->heads)
+		return -ENOMEM;
+	for (region = work->first_region; region && !error; region = carry_region(was, region, next, void *)) {
+		struct carry_reshaped *one = &work->regions[work->region_count++];
+
+		error = carry_reshape(work, one, region);
+		if (!error)
+			error = xa_err(xa_store(&places, (unsigned long)region, one->new, GFP_KERNEL));
+	}
+	for (at = 0; at < work->region_count && !error; at++) {
+		void *new = work->regions[at].new;
+		void *next = carry_region(is, new, next, void *), *sibling = carry_region(is, new, sibling, void *);
+
+		carry_region(is, new, next, void *) = next ? xa_load(&places, (unsigned long)next) : NULL;
+		carry_region(is, new, sibling, void *) = sibling ? xa_load(&places, (unsigned long)sibling) : NULL;
+		if ((next && !carry_region(is, new, next, void *)) ||
+		    (sibling && !carry_region(is, new, sibling, void *)))
+			error = -EUCLEAN;
+	}
+	for (memory = carry_the(work->from, Memory_all, void *); memory && !error;
+	     memory = carry_pointer(memory, CARRY_MEMORY_NEXT)) {
+		region = carry_pointer(memory, CARRY_MEMORY_REGIONS);
+		if (!region)
+			continue;
+		work->heads[work->head_count].memory = memory;
+		work->heads[work->head_count].regions = xa_load(&places, (unsigned long)region);
+		if (!work->heads[work->head_count++].regions)
+			error = -EUCLEAN;
+	}
+	if (!error && work->first_region)
+		work->first_region = xa_load(&places, (unsigned long)work->first_region);
+	xa_destroy(&places);
+	told->reshaped = work->region_count;
+	told->build_us = (ktime_get_ns() - began) / NSEC_PER_USEC;
+	return error ? carry_not(work, error, "the regions cannot be written anew") : 0;
+}
+
+/*
+ * The last step: both gates are closed with nobody inside, and nothing here
+ * can fail. From the last line on, the machines are the new module's.
+ */
+static void carry_change_hands(struct carry_work *work)
+{
+	struct carry_engine *from = work->from, *to = work->to;
+	int which;
+	u32 at;
+
+	for (at = 0; at < work->region_count; at++)
+		memcpy(work->regions[at].new_bits, work->regions[at].old_bits, work->regions[at].bytes);
+	for (at = 0; at < work->head_count; at++)
+		*(void **)(work->heads[at].memory + CARRY_MEMORY_REGIONS) = work->heads[at].regions;
+	for (which = 0; which < CARRY_VARIABLE_COUNT; which++) {
+		if (!carry_moved_sizes[which])
+			continue;
+		memcpy(to->variable[which], from->variable[which], carry_moved_sizes[which]);
+		memset(from->variable[which], 0, carry_moved_sizes[which]);
+	}
+	carry_the(to, Memory_all, void *) = carry_the(from, Memory_all, void *);
+	carry_the(from, Memory_all, void *) = NULL;
+	carry_the(to, Region_all, void *) = work->first_region;
+	carry_the(from, Region_all, void *) = NULL;
+	/* The limit the old module had before it was lifted; the old one's stays lifted. */
+	carry_the(to, Away_keep, u64) = work->keep;
+	/* A page written as zeros is known by being this very page: the pages change places. */
+	swap(carry_the(to, virtax_zero, struct page *), carry_the(from, virtax_zero, struct page *));
+	/* Counts that must only grow: a name or a writing given twice would be taken for the first. */
+	carry_the(to, names_made, u64) = max(carry_the(to, names_made, u64), carry_the(from, names_made, u64));
+	carry_the(to, virtax_writing, s64) = max(carry_the(to, virtax_writing, s64),
+						 carry_the(from, virtax_writing, s64));
+	smp_store_release(&carry_behind, to);
+}
+
+/*
+ * A memory's inode says which mount it is of, and the old module takes its
+ * mount down as it goes. Machines run meanwhile: both mounts are there and
+ * behave alike.
+ */
+static void carry_change_mount(struct carry_work *work)
+{
+	struct mutex *lock = work->to->variable[CARRY_virtax_mutex];
+	struct super_block *super = carry_super(work->to);
+	void *memory;
+
+	mutex_lock(lock);
+	for (memory = carry_the(work->to, Memory_all, void *); memory;
+	     memory = carry_pointer(memory, CARRY_MEMORY_NEXT))
+		WRITE_ONCE(((struct inode *)carry_pointer(memory, CARRY_MEMORY_INODE))->i_sb, super);
+	mutex_unlock(lock);
+}
+
+/* Lets go of the structures not in use: the old ones once done, the new ones when not. */
+static void carry_let_go(struct carry_work *work, bool done)
+{
+	u32 at;
+
+	for (at = 0; at < work->region_count; at++) {
+		kvfree(done ? work->regions[at].old : work->regions[at].new);
+		kvfree(done ? work->regions[at].old_bits : work->regions[at].new_bits);
+	}
+	kvfree(work->regions);
+	kvfree(work->heads);
+}
+
+/* How long machines may be held up for the faults inside to end, try after try: short first. */
+static const u32 carry_patience_us[] = { 100, 100, 200, 200, 500, 500, 1000, 1000, 2000, 2000, 5000, 5000,
+					 10000, 10000, 20000, 20000, 50000, 100000 };
+
+static bool carry_close_faults(struct carry_work *work)
+{
+	int at;
+
+	for (at = 0; at < ARRAY_SIZE(carry_patience_us); at++) {
+		work->told->faults_tries++;
+		if (carry_close(&carry_faults, carry_patience_us[at]))
+			return true;
+		usleep_range(200, 1000);
+	}
+	return false;
+}
+
+/*
+ * Hands everything over from the module behind to another that holds
+ * nothing. Whatever stops it before the last step leaves the machines with
+ * the module they had, as they were. `fail_at` stops it on purpose, for the
+ * tests: at each step in turn, 1 to 6.
+ */
+int carry_hand_over(struct carry_engine *from, struct carry_engine *to, u32 calls_ms, u32 fail_at,
+		    struct carry_handover *told, char *why, int room)
+{
+	struct carry_work work = { .from = from, .to = to, .told = told, .why = why, .room = room };
+	struct mutex *from_lock = from->variable[CARRY_virtax_mutex], *to_lock = to->variable[CARRY_virtax_mutex];
+	bool done = false;
+	int error;
+
+	memset(told, 0, sizeof(*told));
+	strscpy(told->path, from->variable[CARRY_Away_path], sizeof(told->path));
+	if (!carry_holds_nothing(to))
+		return carry_not(&work, -EBUSY, "the module to take over holds something");
+	if (!carry_close(&carry_calls, (u64)calls_ms * 1000))
+		return carry_not(&work, -EAGAIN, "a call to the module has not ended within %u ms", calls_ms);
+	carry_unlimit(&work);
+	error = fail_at == 1 ? carry_not(&work, -EIO, "stopped on purpose at step 1") : carry_settle(&work);
+	if (error)
+		goto open;
+
+	mutex_lock(from_lock);
+	mutex_lock_nested(to_lock, SINGLE_DEPTH_NESTING);
+	error = fail_at == 2 ? carry_not(&work, -EIO, "stopped on purpose at step 2") : carry_sound(&work);
+	if (!error)
+		error = fail_at == 3 ? carry_not(&work, -EIO, "stopped on purpose at step 3") : carry_build(&work);
+	if (error)
+		goto unlock;
+	if (fail_at == 4 || !carry_close_faults(&work)) {
+		error = carry_not(&work, -EAGAIN, fail_at == 4 ? "stopped on purpose at step 4" :
+								 "a machine's touch of its memory does not end");
+		goto unlock;
+	}
+	if (fail_at == 5 || !carry_all_zero(from, carry_empty_sizes)) {
+		told->faults_shut_ns = carry_open(&carry_faults);
+		error = carry_not(&work, -EAGAIN, fail_at == 5 ? "stopped on purpose at step 5" :
+								 "the module is not still");
+		goto unlock;
+	}
+	told->pages_held = carry_the(from, virtax_held, u64);
+	told->pages_away = carry_the(from, Away_used, u64);
+	told->keep = work.keep;
+	carry_change_hands(&work);
+	told->faults_shut_ns = carry_open(&carry_faults);
+	done = true;
+unlock:
+	mutex_unlock(to_lock);
+	mutex_unlock(from_lock);
+open:
+	if (!done)
+		smp_store_release(&carry_the(from, Away_keep, u64), work.keep);
+	carry_kick(done ? to : from);
+	told->calls_shut_us = carry_open(&carry_calls) / NSEC_PER_USEC;
+	if (done)
+		carry_change_mount(&work);
+	carry_let_go(&work, done);
+	return error;
+}

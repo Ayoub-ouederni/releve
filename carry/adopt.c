@@ -35,6 +35,8 @@ static void carry_move_file(const struct carry_move *move, struct file *file)
 		/* An open file is a reference to its operations' module, given back when it closes. */
 		__module_get(move->to->module);
 		if (cmpxchg(&file->f_op, has, move->to->files[at]) == has) {
+			if (at == CARRY_CONTROL)
+				WRITE_ONCE(file->private_data, move->to->control);
 			module_put(move->from->module);
 			move->moved->files++;
 		} else {

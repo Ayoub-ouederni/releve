@@ -1,0 +1,316 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0
+"""releve: changes virtax_host under running machines.
+
+    releve status                 what is loaded, what it holds, what could take over
+    releve swap [MODULE.ko]       hand the machines over to MODULE.ko (default: the
+                                  module installed for this kernel) and unload the old one
+
+Every step has one that undoes it. Whatever goes wrong before the end, the
+machines are left with the module they had.
+"""
+import argparse
+import contextlib
+import ctypes
+import fcntl
+import glob
+import json
+import os
+import struct
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+OFFICIAL, RETIRED, CARRY = "virtax_host", "virtax_host_old", "virtax_carry"
+DEVICES = ("virtax-control", "virtax-memory", "virtax-storage")
+NO_LIMIT = 2**64 - 1
+AT_FDCWD, RENAME_EXCHANGE = -100, 2
+
+
+class Refused(Exception):
+    """A step was not done, and changed nothing."""
+
+
+def run(*words):
+    done = subprocess.run(words, capture_output=True, text=True)
+    if done.returncode:
+        raise Refused(f"{' '.join(words)}: {(done.stderr or done.stdout).strip()}")
+    return done.stdout
+
+
+def slurp(path, default=None):
+    try:
+        with open(path) as file:
+            return file.read().strip()
+    except OSError:
+        return default
+
+
+def loaded(name):
+    return os.path.isdir(f"/sys/module/{name}")
+
+
+def build_id(name):
+    try:
+        with open(f"/sys/module/{name}/notes/.note.gnu.build-id", "rb") as file:
+            return file.read()[16:].hex()
+    except OSError:
+        return None
+
+
+def identity(name=OFFICIAL):
+    """A release's version is not enough: 0.1.27 and 0.1.28 even share their srcversion."""
+    return {"version": slurp(f"/sys/module/{name}/version"), "build_id": build_id(name)}
+
+
+def installed_module():
+    found = glob.glob(f"/lib/modules/{os.uname().release}/**/{OFFICIAL}.ko*", recursive=True)
+    if not found:
+        raise Refused(f"no {OFFICIAL}.ko is installed for {os.uname().release}; name one")
+    return found[0]
+
+
+def module_file(path):
+    said = {}
+    for line in run("modinfo", path).splitlines():
+        key, _, value = line.partition(":")
+        said.setdefault(key, value.strip())
+    if said.get("name") != OFFICIAL:
+        raise Refused(f"{path} is not {OFFICIAL}")
+    if said.get("vermagic", "").split(" ")[0] != os.uname().release:
+        raise Refused(f"{path} was built for {said.get('vermagic')}, not for this kernel")
+    return {"path": os.path.realpath(path), "version": said.get("version"), "source": said.get("virtax_source", "")[:12]}
+
+
+# virtax_host's own calls (c/abi.h, zig/abi.zig), as any program may make them.
+def _call(number, size):
+    return 3 << 30 | size << 16 | ord("x") << 8 | number
+
+
+HELD, PUT_AWAY = struct.Struct("<5Q"), struct.Struct("<4096sQQQII")
+
+
+class Module:
+    """virtax_host by its own front door, /dev/virtax-control."""
+
+    def __init__(self):
+        self.fd = os.open("/dev/virtax-control", os.O_RDWR | os.O_CLOEXEC)
+
+    def close(self):
+        os.close(self.fd)
+
+    def held(self):
+        answer = bytearray(HELD.size)
+        fcntl.ioctl(self.fd, _call(12, HELD.size), answer, True)
+        return dict(zip("in_memory put_away room layers regions".split(), HELD.unpack(answer)))
+
+    def order_put_away(self, path, keep_pages):
+        """Asks again for the put-away it already has; what it says of it: 0, or why not."""
+        keep = NO_LIMIT if keep_pages == NO_LIMIT else keep_pages * os.sysconf("SC_PAGE_SIZE")
+        order = bytearray(PUT_AWAY.pack(path.encode(), keep, 0, 0, 0, 0))
+        fcntl.ioctl(self.fd, _call(11, PUT_AWAY.size), order, True)
+        return PUT_AWAY.unpack(order)[4]
+
+
+class Carry:
+    def __init__(self):
+        self.fd = os.open("/dev/virtax-carry", os.O_RDWR | os.O_CLOEXEC)
+
+    def tell(self):
+        return json.loads(os.pread(self.fd, 8192, 0))
+
+    def do(self, command):
+        try:
+            os.write(self.fd, command.encode())
+        except OSError as error:
+            trouble = self.tell()["trouble"] or error.strerror
+            raise Refused(f"{command.split()[0]}: {trouble}") from error
+        return self.tell()
+
+    def close(self):
+        os.close(self.fd)
+
+
+def exchange(one, other):
+    """Two device nodes change places in one step: neither name is ever missing."""
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.renameat2(AT_FDCWD, one.encode(), AT_FDCWD, other.encode(), RENAME_EXCHANGE):
+        raise Refused(f"exchanging {one} and {other}: {os.strerror(ctypes.get_errno())}")
+
+
+class Undo(contextlib.AbstractContextManager):
+    """What to undo, last first, when a step is refused."""
+
+    def __init__(self, say):
+        self.steps, self.say = [], say
+
+    def then(self, name, step):
+        self.steps.append((name, step))
+
+    def forget(self):
+        self.steps.clear()
+
+    def __exit__(self, kind, error, trace):
+        for name, step in reversed(self.steps):
+            try:
+                step()
+                self.say(f"undone: {name}")
+            except (Refused, OSError) as failed:
+                self.say(f"NOT undone: {name}: {failed}")
+                break
+        return False
+
+
+def swap(path, say=print, calls_ms=2000, tries=30, fail_at=0, probation=None):
+    """One relief. Returns what it measured; raises Refused with everything as before."""
+    if loaded(CARRY) or loaded(RETIRED):
+        raise Refused("a relief is under way, or one was left half done: see `releve status`")
+    if not loaded(OFFICIAL):
+        raise Refused(f"{OFFICIAL} is not loaded")
+    new, before = module_file(path), identity()
+    began = time.monotonic()
+    times = {}
+
+    def lap(name, since):
+        times[name] = round((time.monotonic() - since) * 1000, 3)
+
+    with Undo(say) as undo:
+        since = time.monotonic()
+        run("insmod", f"{HERE}/carry/{CARRY}.ko")
+        undo.then("the relay is unloaded", lambda: run("rmmod", CARRY))
+        for _ in range(100):
+            if os.path.exists("/dev/virtax-carry"):
+                break
+            time.sleep(0.01)
+        carry = Carry()
+        undo.then("the relay is closed", carry.close)
+        module = Module()
+        try:
+            told = carry.do(f"adopt {module.fd}")
+        finally:
+            module.close()
+        undo.then("the module is led to directly again", lambda: carry.do("leave"))
+        lap("adopt_ms", since)
+        moved, proof = told["moved"], told["proof"]
+        say(f"the relay stands before {before['version']}: {moved['files']} files, {moved['mappings']} mappings; "
+            f"{proof['tasks']} tasks looked at, none is in it by another way")
+
+        since = time.monotonic()
+        carry.do("rename")
+        undo.then("the old module has its name back", lambda: carry.do("unrename"))
+        run("insmod", new["path"])
+        undo.then("the new module is unloaded", lambda: run("rmmod", OFFICIAL))
+        lap("load_ms", since)
+        say(f"{new['version']} is loaded as {OFFICIAL}, from {new['path']}")
+
+        since = time.monotonic()
+        for left in reversed(range(tries)):
+            try:
+                told = carry.do(f"hand-over {calls_ms} {fail_at}")
+                break
+            except Refused as refused:
+                if fail_at or not left or refused.__cause__.errno != 11:
+                    raise
+                say(f"not yet: {refused}")
+                time.sleep(0.2)
+        undo.then("the old module has the machines again", lambda: carry.do(f"hand-back {max(calls_ms, 10000)}"))
+        lap("hand_over_ms", since)
+        done = told["handover"]
+        say(f"{done['memories']} memories, {done['regions']} regions, {done['layers']} layers handed over"
+            + (f", {done['reshaped']} regions written anew" if done["reshaped"] else "")
+            + f"; the machines' gate was shut {done['faults_shut_ns'] / 1000:.0f} us")
+
+        # Probation: the new module speaks for itself, by its own front door.
+        module = Module()
+        try:
+            held = module.held()
+            if held["layers"] == 0 and done["layers"]:
+                raise Refused("the new module says it holds nothing")
+            if done["path"] or done["keep"] != NO_LIMIT:
+                failure = module.order_put_away(done["path"], done["keep"])
+                if failure:
+                    raise Refused(f"{new['version']} does not take this put-away order (failure {failure}): "
+                                  f"a keep of {done['keep']} pages")
+            if probation:
+                probation(module)
+        finally:
+            module.close()
+
+        for name in DEVICES:
+            exchange(f"/dev/{name}", f"/dev/{name}.new")
+            undo.then(f"/dev/{name} leads to the old module",
+                      lambda name=name: exchange(f"/dev/{name}", f"/dev/{name}.new"))
+        for name in DEVICES:
+            os.rename(f"/dev/{name}.new", f"/dev/{name}.old")
+            undo.then(f"/dev/{name}.old", lambda name=name: os.rename(f"/dev/{name}.old", f"/dev/{name}.new"))
+        carry.do("name-devices")
+        undo.then("the devices' names", lambda: carry.do("unname-devices"))
+
+        since = time.monotonic()
+        told = carry.do("leave")
+        # From here there is nothing to go back to: the old module holds nothing and nobody is in it.
+        undo.forget()
+        lap("leave_ms", since)
+    gates = told["gates"]
+    carry.close()
+    run("rmmod", RETIRED)
+    run("rmmod", CARRY)
+    after = identity()
+    if not after["version"] or after == before and new["version"] != before["version"]:
+        raise SystemExit(f"releve: {OFFICIAL} is not the new module: {after}")
+    times["whole_ms"] = round((time.monotonic() - began) * 1000, 3)
+    say(f"{before['version']} is unloaded, the relay is gone; {OFFICIAL} is {after['version']} "
+        f"({after['build_id'][:12]}), {times['whole_ms']:.0f} ms in all")
+    return {"before": before, "after": after, "times": times, "handover": done, "gates": gates,
+            "moved": moved, "proof": proof, "proof_front": told["proof_front"], "proof_old": told["proof_old"]}
+
+
+def status():
+    if not loaded(OFFICIAL):
+        print(f"{OFFICIAL} is not loaded")
+        return
+    has = identity()
+    print(f"loaded     {has['version']}  build {has['build_id'][:12]}")
+    module = Module()
+    try:
+        print("holds      " + "  ".join(f"{k} {v}" for k, v in module.held().items()))
+    finally:
+        module.close()
+    try:
+        new = module_file(installed_module())
+        print(f"installed  {new['version']}  {new['path']}")
+    except Refused as error:
+        print(f"installed  {error}")
+    for name in (RETIRED, CARRY):
+        if loaded(name):
+            print(f"left       {name} is loaded")
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="releve", description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("status")
+    one = commands.add_parser("swap")
+    one.add_argument("module", nargs="?")
+    one.add_argument("--json", action="store_true", help="print the measures as JSON at the end")
+    one.add_argument("--fail-at", type=int, default=0, metavar="STEP",
+                     help="for tests: stop the hand-over on purpose at step 1 to 5")
+    options = parser.parse_args()
+    if os.geteuid():
+        parser.error("this needs root")
+    try:
+        if options.command == "status":
+            status()
+        elif options.command == "swap":
+            say = (lambda text: print(text, file=sys.stderr)) if options.json else print
+            told = swap(options.module or installed_module(), say=say, fail_at=options.fail_at)
+            if options.json:
+                print(json.dumps(told))
+    except Refused as error:
+        raise SystemExit(f"releve: refused: {error}")
+
+
+if __name__ == "__main__":
+    main()
