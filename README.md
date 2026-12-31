@@ -107,9 +107,10 @@ Seen from inside the machines, against the same time without a relief:
 | work done (pages a machine checks a second) | 34,592 | 37,736 |
 
 A machine here is held up for over 100 ms even with no relief at all: ten of them
-share two processors that are themselves virtual. Reliefs add to that, and the
-relief's own work on those two processors is a good part of it. How long the
-longest pause would be on a real server, this does not say. The 8% of work lost is with a relief every 0.8 s; nobody
+share two processors that are themselves virtual. Holds are
+somewhat longer and more frequent with reliefs, and we have not told apart what
+the gates do there from the processor time a relief takes. How long the longest
+pause would be on a real server, this does not say. The 8% of work lost is with a relief every 0.8 s; nobody
 would do more than one.
 
 Every figure is in [`results/`](results), and
