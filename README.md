@@ -25,7 +25,8 @@ says no:
 > worker 'worker-0' cannot be updated: it has 2 machine(s) on it […] Stop or
 > hibernate those machines first
 
-The module changed in five of the releases of the last week of December alone.
+The module's source changed five times between 26 and 29 December alone (0.1.22,
+0.1.24, 0.1.25, 0.1.26, 0.1.27).
 
 ## What was there before, and what is new here
 
@@ -132,7 +133,8 @@ and `vx` for the machines the measures run on.
   variable.
 - A machine stuck in a fault for good (its put-away file is full, and nothing
   frees room) makes the relief refused, not forced.
-- While the calls' gate is shut, the put-away limit is not enforced.
+- While the calls' gate is shut, machines may hold 64 MiB more than the put-away
+  limit.
 - `/sys/module/virtax_host` is missing for a few milliseconds while the name
   changes hands. `/dev/virtax-*` never is.
 - It is a hackathon project that writes into the internals of a running kernel.
