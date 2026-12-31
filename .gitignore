@@ -1,9 +1,11 @@
-*.o
+*.cmd
 *.ko
 *.mod
 *.mod.c
-*.cmd
+*.o
 .tmp_versions/
 Module.symvers
-modules.order
 __pycache__/
+judge/witness
+modules.order
+modules/

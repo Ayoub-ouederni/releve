@@ -10,7 +10,8 @@
  *           that wrote it. What a page must hold follows from the step it is
  *           read at, so a write lost while the module changed is seen.
  *   holds   each time from one step to the next longer than 20 us, less the
- *           sleep asked for, with the clock at its start.
+ *           sleep asked for, with the clock at its start; and how many of
+ *           each length there were, in eighths of a doubling from 1 us on.
  *
  * usage: witness FILE STILL_MIB RING_MIB [SLEEP_US [STEPS]]
  * FILE holds a struct told, always up to date; `releve` reads it.
@@ -27,12 +28,14 @@
 #define PAGE 4096
 #define WORDS (PAGE / 8)
 #define HOLDS 32768
+#define LENGTHS 256
 
 struct told {
 	uint64_t magic, steps, still_laps, still_bad, ring_laps, ring_bad;
 	uint64_t first_bad_page, first_bad_step, first_bad_kind;
 	uint64_t started, now, holds;
 	struct { uint64_t at, took; } hold[HOLDS];
+	uint64_t lengths[LENGTHS];
 };
 
 static uint64_t clock_ns(clockid_t clock)
@@ -41,6 +44,13 @@ static uint64_t clock_ns(clockid_t clock)
 
 	clock_gettime(clock, &t);
 	return t.tv_sec * 1000000000ull + t.tv_nsec;
+}
+
+static int length_of(uint64_t ns)
+{
+	int doublings = 63 - __builtin_clzll(ns), at = (doublings - 10) * 8 + (ns >> (doublings - 3) & 7);
+
+	return at < LENGTHS ? at : LENGTHS - 1;
 }
 
 static uint64_t mix(uint64_t x)
@@ -115,6 +125,7 @@ int main(int argc, char **argv)
 
 			told->hold[n].at = clock_ns(CLOCK_REALTIME) - (now - last);
 			told->hold[n].took = now - last;
+			told->lengths[length_of(now - last)]++;
 			__atomic_store_n(&told->holds, told->holds + 1, __ATOMIC_RELEASE);
 		}
 		last = now;

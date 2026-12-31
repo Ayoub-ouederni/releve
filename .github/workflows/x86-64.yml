@@ -1,0 +1,31 @@
+# The relay on x86-64, on the runner's own kernel: every hop between releases
+# of the official module, looked at page by page, and every way it can stop.
+name: x86-64
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  hops:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: What this runs on
+        run: uname -a; nproc; free -m; ls -l /dev/kvm; grep -E "CONFIG_(PREEMPT|TASKS_RCU|TASKS_RUDE_RCU|UNWINDER|MODULE_SIG|TRIM_UNUSED|DEBUG_INFO_BTF|X86_KERNEL_IBT|CFI)" /boot/config-$(uname -r) || true
+      - name: Headers
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq linux-headers-$(uname -r) dwarves >/dev/null
+      - name: The relay
+        run: make -C carry
+      - name: The official modules
+        run: ./releve fetch
+      - name: Every hop
+        run: sudo insmod modules/0.1.27/virtax_host.ko && sudo tests/hops.sh
+      - name: Stopped at each step
+        run: sudo tests/refusals.sh modules/0.1.22/virtax_host.ko modules/0.1.28/virtax_host.ko
+      - name: Killed at any moment
+        run: sudo tests/killed.sh modules/0.1.22/virtax_host.ko modules/0.1.28/virtax_host.ko 40
+      - name: Mistakes made on purpose are seen
+        run: sudo tests/blind.sh modules/0.1.22/virtax_host.ko modules/0.1.28/virtax_host.ko
+      - name: What the kernel said
+        if: always()
+        run: sudo dmesg | grep -vE "audit|apparmor" | tail -80; cat /proc/sys/kernel/tainted

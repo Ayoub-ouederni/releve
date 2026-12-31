@@ -7,6 +7,9 @@
                                   module installed for this kernel) and unload the old one
     releve recover                end a relief that was cut short: forward when the new
                                   module has the machines, back when it does not
+    releve fetch [VERSION...]     get official releases of the module and build them in modules/
+    releve judge                  many reliefs under machines that never stop, measured from
+                                  inside them (run it as the user whose `vx` works)
 
 Every step has one that undoes it. Whatever goes wrong before the end, the
 machines are left with the module they had.
@@ -17,13 +20,17 @@ import ctypes
 import errno
 import fcntl
 import glob
+import hashlib
 import json
 import os
+import shutil
 import signal
 import struct
 import subprocess
 import sys
+import tempfile
 import time
+import urllib.request
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 OFFICIAL, RETIRED, CARRY = "virtax_host", "virtax_host_old", "virtax_carry"
@@ -332,11 +339,69 @@ def recover(say=print):
     say(f"ended: the machines have {identity()['version']} ({identity()['build_id'][:12]}), and the relay is gone")
 
 
-def status():
+RELEASES = "https://github.com/boxd-sh/virtax/releases/download"
+KNOWN = ("0.1.22", "0.1.24", "0.1.25", "0.1.26", "0.1.27", "0.1.28")
+
+
+def fetch(versions, say=print):
+    """The official package of each version, checked against its release's sums, built for this kernel."""
+    build = f"/lib/modules/{os.uname().release}/build"
+    if not os.path.exists(f"{build}/Makefile"):
+        raise Refused(f"no headers for this kernel at {build}")
+    for version in versions:
+        package = f"virtax-host-dkms_{version}_all.deb"
+        with tempfile.TemporaryDirectory() as scratch:
+            got = {}
+            for name in ("SHA256SUMS", package):
+                with urllib.request.urlopen(f"{RELEASES}/v{version}/{name}", timeout=60) as answer:
+                    got[name] = answer.read()
+            sums = dict(reversed(line.split()) for line in got["SHA256SUMS"].decode().splitlines() if line.strip())
+            if hashlib.sha256(got[package]).hexdigest() != sums.get(package):
+                raise Refused(f"{package} is not what its release says it is")
+            with open(f"{scratch}/{package}", "wb") as file:
+                file.write(got[package])
+            run("dpkg-deb", "-x", f"{scratch}/{package}", scratch)
+            source, = glob.glob(f"{scratch}/usr/src/*/")
+            if os.uname().machine == "aarch64":
+                source += "arm64"
+            run("make", "-C", source, f"KERNELDIR={build}")
+            os.makedirs(f"{HERE}/modules/{version}", exist_ok=True)
+            shutil.copy(f"{source}/{OFFICIAL}.ko", f"{HERE}/modules/{version}/{OFFICIAL}.ko")
+        say(f"{version}: modules/{version}/{OFFICIAL}.ko")
+
+
+def build_id_of(path):
+    """A module file's build id, as the kernel will show it once it is loaded."""
+    said = run("readelf", "-n", path)
+    return next(line.split()[-1] for line in said.splitlines() if "Build ID" in line)
+
+
+def judge(options):
+    sys.path.insert(0, f"{HERE}/judge")
+    import judge as judging
+    paths = [path for path in options.modules or sorted(glob.glob(f"{HERE}/modules/*/{OFFICIAL}.ko"))]
+    modules = {os.path.realpath(path): build_id_of(path) for path in paths}
+    if len(modules) < 2:
+        raise Refused("two modules at least are needed to change between: `releve fetch` gets the official ones")
+    try:
+        return judging.judge(options.machines, options.swaps, modules, options.memory, options.seed, options.out)
+    except judging.Failed as error:
+        raise Refused(error) from error
+
+
+def status(as_json=False):
     if not loaded(OFFICIAL):
-        print(f"{OFFICIAL} is not loaded")
+        print("{}" if as_json else f"{OFFICIAL} is not loaded")
         return
     has = identity()
+    if as_json:
+        module = Module()
+        try:
+            print(json.dumps({"loaded": has, "holds": module.held(),
+                              "left": [name for name in (RETIRED, CARRY) if loaded(name)]}))
+        finally:
+            module.close()
+        return
     print(f"loaded     {has['version']}  build {has['build_id'][:12]}")
     module = Module()
     try:
@@ -357,21 +422,34 @@ def main():
     parser = argparse.ArgumentParser(prog="releve", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("status")
+    commands.add_parser("status").add_argument("--json", action="store_true")
     commands.add_parser("recover")
     one = commands.add_parser("swap")
     one.add_argument("module", nargs="?")
     one.add_argument("--json", action="store_true", help="print the measures as JSON at the end")
     one.add_argument("--fail-at", type=int, default=0, metavar="STEP",
                      help="for tests: stop the hand-over on purpose at step 1 to 5")
+    one = commands.add_parser("fetch")
+    one.add_argument("versions", nargs="*", default=KNOWN)
+    one = commands.add_parser("judge")
+    one.add_argument("--machines", type=int, default=10)
+    one.add_argument("--swaps", type=int, default=100)
+    one.add_argument("--memory", default="256M", help="of each machine")
+    one.add_argument("--seed", type=int, default=1, help="which module comes after which")
+    one.add_argument("--out", default=f"{HERE}/results")
+    one.add_argument("modules", nargs="*", help="modules to change between (default: all of modules/)")
     options = parser.parse_args()
-    if os.geteuid():
+    if os.geteuid() and options.command not in ("fetch", "judge"):
         parser.error("this needs root")
     # Asked to stop, it undoes what it began, as for a step refused.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit("releve: stopped"))
     try:
         if options.command == "status":
-            status()
+            status(options.json)
+        elif options.command == "fetch":
+            fetch(options.versions)
+        elif options.command == "judge":
+            raise SystemExit(0 if judge(options) else 1)
         elif options.command == "recover":
             recover()
         elif options.command == "swap":
