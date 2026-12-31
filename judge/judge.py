@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: GPL-2.0
 """releve judge: does it to machines that never stop, and measures it from inside them.
 
-Two spells of the same length on the same machines, under the same load, the
-one without a relief and the other with one after another. In both:
+Spells of the same length take turns on the same machines, under the same
+load: with one relief after another, without any, without any, with, and so on.
+Machines are slow for some time after they start, so nothing is measured before
+each of them has gone once round all its memory. In every spell:
 
     every machine   runs a witness (witness.c) that never stops reading and
                     writing its memory, checks each page it reads back, and
@@ -10,7 +12,7 @@ one without a relief and the other with one after another. In both:
     beside them     a machine is captured, cloned, asked something,
                     hibernated, woken, stopped and removed, over and over.
 
-What a relief costs is the difference between the two spells, and what the
+What a relief costs is the difference between the two kinds, and what the
 relay measured itself: how long an access to memory waited at its gate.
 """
 import concurrent.futures
@@ -30,6 +32,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 RELEVE = os.path.join(HERE, "..", "releve")
 IMAGE, NAME = "docker.io/library/busybox:1.37", "releve-judge"
 STILL_MIB, RING_MIB = 64, 32
+ROUNDS = 4
 # Its command ends when it is asked to, so that stopping a machine takes no wait.
 IDLE = ["sh", "-c", "trap exit TERM; while :; do sleep 3600 & wait; done"]
 # What a kernel's taint says when something went wrong in it, and not when a module is only from elsewhere.
@@ -110,6 +113,15 @@ class Machines:
         with concurrent.futures.ThreadPoolExecutor(8) as many:
             return list(many.map(self.witness, self.ids))
 
+    def settle(self, patience=90):
+        """Waits until each machine has gone once round its memory; whether all have."""
+        first, until = self.witnesses(), time.monotonic() + patience
+        while time.monotonic() < until:
+            time.sleep(1)
+            if all(b["still_laps"] - a["still_laps"] > 1 for a, b in zip(first, self.witnesses())):
+                return True
+        return False
+
     def remove(self, machine):
         vx("machine", "stop", machine, "--wait")
         vx("machine", "remove", machine, "--disks=all")
@@ -134,17 +146,17 @@ class Life(threading.Thread):
 
     def __init__(self, machines):
         super().__init__(daemon=True)
-        self.machines, self.over, self.took, self.failed = machines, threading.Event(), {}, []
+        self.machines, self.over, self.steps = machines, threading.Event(), []
 
     def step(self, name, what, *words):
-        began = time.monotonic()
+        began, wrong = time.monotonic(), None
         try:
             return what(*words)
         except (Failed, subprocess.TimeoutExpired, ValueError) as error:
-            self.failed.append(f"{name}: {error}")
+            wrong = f"{name}: {error}"
             raise
         finally:
-            self.took.setdefault(name, []).append(round((time.monotonic() - began) * 1000))
+            self.steps.append((name, began, time.monotonic(), wrong))
 
     def advances(self, machine):
         before = self.machines.witness(machine)
@@ -175,30 +187,38 @@ class Life(threading.Thread):
             except (Failed, subprocess.TimeoutExpired, ValueError):
                 continue
 
-    def end(self):
+    def end(self, reliefs):
+        """What was done, and what of it while there were reliefs: `reliefs` says from when to when."""
         self.over.set()
         self.join()
-        return {"steps": sum(map(len, self.took.values())), "failed": self.failed,
-                "median_ms": {name: sorted(took)[len(took) // 2] for name, took in self.took.items()},
-                "times": {name: len(took) for name, took in self.took.items()}}
+        under = [step for step in self.steps if any(step[1] < end and step[2] > start for start, end in reliefs)]
+        beside = [step for step in self.steps if step not in under]
+        return {kind: {"steps": len(steps), "failed": [step[3] for step in steps if step[3]],
+                       "median_ms": {name: middle([round((step[2] - step[1]) * 1000) for step in steps if step[0] == name])
+                                     for name in dict.fromkeys(step[0] for step in steps)}}
+                for kind, steps in (("under_reliefs", under), ("without", beside))}
 
 
-def spell(before, after):
-    """What the witnesses noted between two looks at them."""
-    lengths = [sum(b["lengths"][at] - a["lengths"][at] for a, b in zip(before, after)) for at in range(told.LENGTHS)]
-    seconds = sum(b["now"] - a["now"] for a, b in zip(before, after)) / 1e9
-    longest = []
-    for a, b in zip(before, after):
-        exact = [took for at, took in b["hold"] if at >= a["now"]] if b["holds"] - a["holds"] <= told.HOLDS else []
-        most = max((at for at in range(told.LENGTHS) if b["lengths"][at] > a["lengths"][at]), default=None)
-        longest.append(max(exact) / 1000 if exact else told.shortest(most) / 1000 if most is not None else 20.0)
+def spell(looks):
+    """What the witnesses noted between two looks at them, for each pair of looks."""
+    each = [pair for before, after in looks for pair in zip(before, after)]
+    lengths = [sum(b["lengths"][at] - a["lengths"][at] for a, b in each) for at in range(told.LENGTHS)]
+    seconds = sum(b["now"] - a["now"] for a, b in each) / 1e9
+    pages = 2 * sum(b["steps"] - a["steps"] for a, b in each)
+
+    def longest(a, b):
+        if b["holds"] - a["holds"] <= told.HOLDS:
+            return max((took for at, took in b["hold"] if at >= a["now"]), default=20000) / 1000
+        return told.shortest(max(at for at in range(told.LENGTHS) if b["lengths"][at] > a["lengths"][at])) / 1000
+
     longer = lambda ns: sum(count for at, count in enumerate(lengths) if told.shortest(at) >= ns)
-    return {"machine_seconds": round(seconds, 1), "pages_checked": 2 * sum(b["steps"] - a["steps"] for a, b in zip(before, after)),
-            "bad_pages": sum(b["still_bad"] + b["ring_bad"] for b in after),
-            "longest_us": [round(one, 1) for one in longest],
+    bad = lambda one: one["still_bad"] + one["ring_bad"]
+    return {"machine_seconds": round(seconds, 1), "pages_checked": pages, "pages_a_machine_second": round(pages / seconds),
+            "bad_pages": sum(bad(b) - bad(a) for a, b in each),
+            "longest_us": [round(max(longest(before[at], after[at]) for before, after in looks), 1) for at in range(len(looks[0][0]))],
             "holds_a_machine_second": {f"over_{us}_us": round(longer(us * 1000) / seconds, 4)
                                        for us in (32, 128, 512, 1024, 4096, 16384)},
-            "still_running": all(b["steps"] > a["steps"] for a, b in zip(before, after))}
+            "still_running": all(b["steps"] > a["steps"] for a, b in each)}
 
 
 def middle(values):
@@ -253,34 +273,36 @@ def judge(count, swaps, modules, memory, seed, out, say=lambda text: print(text,
         with_machines = available_mib()
         holding = status()["holds"]
 
-        say(f"spell 1, {swaps} reliefs one after another, with life beside them")
-        first = machines.witnesses()
-        life = Life(machines)
-        life.start()
-        since, done, refused = time.monotonic(), [], []
+        say("waiting until each has gone round its memory once")
+        settled = machines.settle()
+        rounds = min(ROUNDS, swaps)
+        say(f"{swaps} reliefs one after another in {rounds} spells, and as long without any, with life beside them")
+        done, refused, reliefs, looks = [], [], [], {"with": [], "without": []}
         now = began["loaded"]["build_id"]
-        for at in range(swaps):
-            path = chance.choice([path for path, build in modules.items() if build != now] or list(modules))
-            try:
-                done.append(swap(path))
-                now = done[-1]["after"]["build_id"]
-            except Failed as error:
-                refused.append(str(error))
-                now = status()["loaded"]["build_id"]
-            if (at + 1) % max(1, swaps // 10) == 0:
-                say(f"   {at + 1} asked for, {len(done)} done, {len(refused)} refused")
-        lasted = time.monotonic() - since
-        lived = life.end()
-        second = machines.witnesses()
-        after = available_mib()
-
-        say(f"spell 2, the same {lasted:.0f} s without any")
-        third = machines.witnesses()
         life = Life(machines)
         life.start()
-        time.sleep(lasted)
-        lived_without = life.end()
-        fourth = machines.witnesses()
+        look = machines.witnesses()
+        for at in range(rounds):
+            for kind in ("with", "without") if at % 2 == 0 else ("without", "with"):
+                since = time.monotonic()
+                if kind == "without":
+                    time.sleep(reliefs[-1][1] - reliefs[-1][0])
+                else:
+                    for _ in range(swaps * at // rounds, swaps * (at + 1) // rounds):
+                        path = chance.choice([path for path, build in modules.items() if build != now] or list(modules))
+                        try:
+                            done.append(swap(path))
+                            now = done[-1]["after"]["build_id"]
+                        except Failed as error:
+                            refused.append(str(error))
+                            now = status()["loaded"]["build_id"]
+                    reliefs.append((since, time.monotonic()))
+                    say(f"   {len(done) + len(refused)} asked for, {len(done)} done, {len(refused)} refused")
+                before, look = look, machines.witnesses()
+                looks[kind].append((before, look))
+        lasted = sum(end - start for start, end in reliefs)
+        after = available_mib()
+        lived = life.end(reliefs)
 
         if done and began["loaded"]["build_id"] in modules.values() and now != began["loaded"]["build_id"]:
             swap(next(path for path, build in modules.items() if build == began["loaded"]["build_id"]))
@@ -303,7 +325,7 @@ def judge(count, swaps, modules, memory, seed, out, say=lambda text: print(text,
         "gate_us": {"shut": [round(us, 2) for us in shut], "longest_wait": [round(us, 1) for us in faults],
                     "accesses_that_waited": sum(one["gates"]["faults_waited"] for one in done)},
         "calls_gate_ms": [round(ms, 2) for ms in calls],
-        "with": {**spell(first, second), "life": lived}, "without": {**spell(third, fourth), "life": lived_without},
+        "settled_first": settled, "with": spell(looks["with"]), "without": spell(looks["without"]), "life": lived,
         "memory_mib": {"held_for_machines": holding["in_memory"] >> 20, "free_before": free,
                        "free_with_machines": with_machines, "free_after_swaps": after},
         "kernel_wrong": sorted(wrong_taints() - taints), "ended": status()})
@@ -320,11 +342,12 @@ def judge(count, swaps, modules, memory, seed, out, say=lambda text: print(text,
 def right(result):
     with_, without = result["with"], result["without"]
     return (not result["swaps"]["refused"] and not with_["bad_pages"] and not without["bad_pages"] and
-            with_["still_running"] and not with_["life"]["failed"] and not result["kernel_wrong"])
+            with_["still_running"] and not result["life"]["under_reliefs"]["failed"] and not result["kernel_wrong"])
 
 
 def report(result):
     host, swaps, with_, without, gate = (result[key] for key in ("host", "swaps", "with", "without", "gate_us"))
+    lived, beside = result["life"]["under_reliefs"], result["life"]["without"]
     rate = lambda spell, us: spell["holds_a_machine_second"][f"over_{us}_us"]
     lines = [
         "", f"{host['processor'] or host['machine']}, {host['cpus']} processors, {host['memory_gib']} GiB, "
@@ -335,7 +358,7 @@ def report(result):
         f"  regions written in another shape   {swaps['regions_written_anew']}",
         f"  host memory left, before and after {result['memory_mib']['free_with_machines']} MiB, {result['memory_mib']['free_after_swaps']} MiB",
         f"  pages read back and checked        {with_['pages_checked']:,}, {with_['bad_pages']} bad",
-        f"  captures, clones, hibernations...  {with_['life']['steps']} steps, {len(with_['life']['failed'])} failed",
+        f"  captures, clones, hibernations...  {lived['steps']} steps under reliefs, {len(lived['failed'])} failed",
         f"  kernel warnings                    {', '.join(result['kernel_wrong']) or 'none'}"]
     if swaps["done"]:
         lines += [
@@ -344,10 +367,13 @@ def report(result):
             f"  gate to the worker's calls shut    {middle(result['calls_gate_ms']):.2f} ms median, {max(result['calls_gate_ms']):.1f} ms most"]
     lines += [
         "", "  seen from inside the machines        with reliefs    without",
+        f"  pages a machine checks a second    {with_['pages_a_machine_second']:12,} {without['pages_a_machine_second']:12,}",
         f"  longest a machine was held up      {max(with_['longest_us']) / 1000:9.2f} ms {max(without['longest_us']) / 1000:9.2f} ms",
         f"  the same, median of the machines   {middle(with_['longest_us']) / 1000:9.2f} ms {middle(without['longest_us']) / 1000:9.2f} ms"]
     lines += [f"  holds over {us / 1024:g} ms, each second    {rate(with_, us):12.3f} {rate(without, us):12.3f}" for us in (512, 1024, 4096, 16384)]
+    if not result["settled_first"]:
+        lines += ["  (the machines were still slow from their start when this began)"]
     lines += ["", "  everything held" if right(result) else "  NOT everything held: see the file"]
-    lines += [f"    refused: {one}" for one in swaps["refused"][:5]] + [f"    failed: {one}" for one in with_["life"]["failed"][:5]]
-    lines += [f"    failed without reliefs: {one}" for one in without["life"]["failed"][:5]]
+    lines += [f"    refused: {one}" for one in swaps["refused"][:5]] + [f"    failed: {one}" for one in lived["failed"][:5]]
+    lines += [f"    failed without reliefs: {one}" for one in beside["failed"][:5]]
     return "\n".join(lines)
