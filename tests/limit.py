@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0
 """The put-away limit through reliefs, with a program that writes as fast as it can.
 
-usage: limit.py DIRECTORY MODULE.ko MODULE.ko
+usage: limit.py DIRECTORY MODULE.ko MODULE.ko [filling]    (filling: that case alone)
 
 For a host without machines: it gives the module put-away orders of its own,
 with files in DIRECTORY (on a disk), and leaves it with none.
@@ -13,6 +13,9 @@ with files in DIRECTORY (on a disk), and leaves it with none.
               refused, and nothing is held over the limit
     idle      the file full, the memory too, and nobody writing: refused as well,
               as what is written meanwhile could not be put away after
+    filling   the relief comes as the file fills up: once it is full, nothing is
+              held over the limit. A disk of middling speed is where that is
+              hard (slow_disk.sh)
     after     with room again the writer goes on, a relief works, and every
               page reads as it was written last
     asked     a put-away turned on and off all along, as a worker may: each
@@ -39,9 +42,11 @@ LIFT = 64 * MIB + (KEEP + 64 * MIB) // 63 + 2048
 
 
 class Writer:
-    """Writes a region from end to end, over and over when it has `rounds`, in a process of its own."""
+    """Writes a region from end to end, over and over when it has `rounds`, in a process of its own.
 
-    def __init__(self, control, pages, rounds):
+    With `ready`, the patterns written out beforehand, it goes ten times as fast."""
+
+    def __init__(self, control, pages, rounds, ready=None):
         carried.PAGES = self.pages = pages
         self.region, self.shared = Made(control, f"limit-{rounds}"), mmap.mmap(-1, PAGE)
         self.child = os.fork()
@@ -50,7 +55,10 @@ class Writer:
             for at in range(pages * rounds):
                 if self.shared[8]:
                     break
-                put(mine, at % pages, pattern(at % pages, at // pages))
+                if ready:
+                    mine[at * PAGE:(at + 1) * PAGE] = ready[at * PAGE:(at + 1) * PAGE]
+                else:
+                    put(mine, at % pages, pattern(at % pages, at // pages))
                 self.shared[:8] = (at + 1).to_bytes(8, "little")
             os._exit(0)
 
@@ -94,7 +102,7 @@ class Watch(threading.Thread):
 
 
 def main():
-    where, modules = sys.argv[1], {releve.module_file(path)["version"]: path for path in sys.argv[2:]}
+    where, modules = sys.argv[1], {releve.module_file(path)["version"]: path for path in sys.argv[2:4]}
     module, bad = releve.Module(), []
     control = os.open("/dev/virtax-control", os.O_RDWR | os.O_CLOEXEC)
     file_now = ""
@@ -122,15 +130,57 @@ def main():
         if failure:
             raise SystemExit(f"limit: the module does not take the order to put away in {path}: failure {failure}")
 
-    def relief():
-        now = releve.identity()["version"]
+    class Late(releve.Carry):
+        """Hands over once the put-away file has no more than so much room."""
+        room = None
+
+        def do(self, command):
+            while self.room and command.startswith("hand-over") and module.held()["room"] // PAGE > self.room:
+                time.sleep(0.0005)
+            return super().do(command)
+
+    releve.Carry = Late
+
+    def relief(when_room_is=None):
+        now, Late.room = releve.identity()["version"], when_room_is
         try:
             releve.swap(next(path for version, path in modules.items() if version != now), say=lambda text: None)
         except releve.Refused as refused:
             return str(refused)
 
+    def filling():
+        nonlocal writer
+        held, told, ready = [], [], mmap.mmap(-1, 256 * MIB * PAGE)
+        for page in range(256 * MIB):
+            ready[page * PAGE:(page + 1) * PAGE] = pattern(page, 0)
+        for room in (60, 45, 30, 22):
+            order(paths[1], releve.NO_LIMIT, 96 * MIB)
+            order(paths[1], KEEP)
+            writer = Writer(control, 256 * MIB, 1, ready)
+            late = threading.Thread(target=lambda: told.append(relief(when_room_is=room * MIB)))
+            late.start()
+            seen = -1
+            while not seen or seen != writer.written():
+                seen = writer.written()
+                time.sleep(1.5)
+            held.append(module.held()["in_memory"] // PAGE)
+            order(paths[1], releve.NO_LIMIT)
+            writer.end()
+            late.join()
+            wrong = writer.wrong()
+            check(f"filling: every page as it was written last, {room} MiB before the file is full", not wrong, f"{len(wrong)} pages")
+            writer.region.remove()
+            writer = None
+            order("", releve.NO_LIMIT)
+        print(f"      {len(told)} reliefs as the file fills up, {len([why for why in told if why])} refused; "
+              f"then held {', '.join(f'{one / MIB:.1f}' for one in held)} MiB")
+        check("filling: nothing over the limit once it is full", max(held) <= KEEP, f"{max(held) / MIB:.1f} MiB")
+
     writer = None
     try:
+        if sys.argv[4:] == ["filling"]:
+            filling()
+            return bad
         order(paths[0], KEEP, 768 * MIB)
         writer = Writer(control, 512 * MIB, 1000)
         watch = Watch()
@@ -175,6 +225,7 @@ def main():
         writer = None
 
         order("", releve.NO_LIMIT)
+        filling()
         over, undone, orders = threading.Event(), [], 0
         reliefs = threading.Thread(target=lambda: ([relief() for _ in range(12)], over.set()))
         reliefs.start()
@@ -212,8 +263,8 @@ def main():
         order("", releve.NO_LIMIT)
         for path in filter(os.path.exists, paths):
             os.unlink(path)
-    raise SystemExit(1 if bad else 0)
+    return bad
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(1 if main() else 0)

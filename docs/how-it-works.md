@@ -80,6 +80,12 @@ having passed a gate. Nobody counts those. So, before anything else is done:
 A task that came in *by* a gate leaves, on its own stack, a mark that is only
 valid at that very address: it is what tells the two apart.
 
+A program that spends nearly all its time in long system calls that never sleep
+makes the first step last: tens of seconds were seen on x86-64 with one that
+reads 32 MiB of random bytes at a time, alone on its processor. Removing an
+ftrace or BPF hook waits in the same way. Machines run on meanwhile, by the
+relay, with both gates open.
+
 If someone stays, the relief is refused after 10 seconds, by name. The same
 proof is made again at the end: for the old module, and for the relay, before
 either is unloaded.
@@ -110,8 +116,10 @@ gives up and reopens by itself after a bounded time. Then:
 1. The calls' gate closes, at a moment no call is inside if there is one within
    a fifth of a second: a long call (a merge, a large layer given up) then holds
    up nobody else. The put-away limit is raised for that moment, by 64 MiB at
-   the most and by no more than the file has room for, and the writes under way
-   to the file are waited for: no page is between memory and disk.
+   the most and by no more than the file has room for, and comes down again if
+   the file fills up meanwhile: what is over the limit always has a place there.
+   The writes under way to the file are waited for: no page is between memory
+   and disk.
 2. Everything the module holds is walked and checked against the layout its
    release is known to have. Were the layout another, this would not add up, and
    the relief is refused.

@@ -159,7 +159,7 @@ It never came on x86-64.
 
 Every figure is in [`results/`](results), and
 [the workflow](.github/workflows/judge.yml) makes them again on a fork, for free.
-The authors' own test suite passes with 358 reliefs under it:
+The authors' own test suite passes with 388 reliefs under it:
 [results/official-suite.md](results/official-suite.md).
 
 ## How it works
@@ -192,12 +192,12 @@ and `vx` for the machines the measures run on.
 
 | what is claimed | how it is checked |
 |---|---|
-| every hop keeps every page | [`tests/hops.sh`](tests/hops.sh): the 30 hops between six releases, looked at page by page |
+| every hop keeps every page | [`tests/hops.sh`](tests/hops.sh): the 42 hops between seven releases, looked at page by page |
 | the tests are not blind | [`tests/blind.sh`](tests/blind.sh): the relay gets one thing wrong on purpose, four times; each must be seen |
 | nobody is left in the old code | [`tests/blocked.py`](tests/blocked.py): a fault and a call stopped *inside* the old module with the authors' own test hooks; the relief must be refused, then succeed. Again with the kernel's function_graph tracer on, which hides return addresses |
 | a busy server does not stop it | [`tests/busy.sh`](tests/busy.sh): a task that never gives its processor up, in a program, in the kernel, in a guest |
 | each step can be undone | [`tests/refusals.sh`](tests/refusals.sh), and [`tests/real_refusal.sh`](tests/real_refusal.sh), where 0.1.28 really refuses a state 0.1.27 accepts |
-| the memory limit holds | [`tests/limit.py`](tests/limit.py): reliefs while a program writes far more than the limit, as fast as it can |
+| the memory limit holds | [`tests/limit.py`](tests/limit.py): reliefs while a program writes far more than the limit, as fast as it can; and [`tests/slow_disk.sh`](tests/slow_disk.sh), as the put-away file fills up on a disk slowed on purpose |
 | it can be killed | [`tests/killed.sh`](tests/killed.sh): `kill -9` at a random moment, then `releve recover` |
 | the new module is as good as new | [`tests/official_suite.sh`](tests/official_suite.sh): the authors' own suite, with reliefs under it all along |
 | nothing old is used after | [`tests/on_debug_kernel.sh`](tests/on_debug_kernel.sh): the same on a KASAN kernel |
@@ -210,6 +210,9 @@ and `vx` for the machines the measures run on.
   anything is done.
 - Linux 7.0 only, on four processors at most: no other kernel and no larger
   machine has been tried.
+- A relief takes half a second, but begins with a wait of the kernel's own
+  (`synchronize_rcu_tasks`), which a program busy with nothing but long system
+  calls can make last tens of seconds. Machines run on meanwhile.
 - A machine stuck in a fault (the put-away file is full, and it waits for room)
   makes the relief refused, not forced.
 - With a put-away limit, machines may hold up to 64 MiB more than it for the half

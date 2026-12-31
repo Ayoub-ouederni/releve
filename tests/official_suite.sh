@@ -13,6 +13,9 @@
 # Two of their tests ask something of the machine: at least four threads, even
 # on two processors, and mappings of /dev that may be made executable, which
 # a noexec /dev (GitHub's runners have one) refuses.
+#
+# One of them that fails may leave its program waiting for ever: they get
+# twenty-five minutes, more than twice what they take.
 cd "$(dirname "$0")/.." || exit 1
 version=0.1.28 source=$PWD/modules/source target=$PWD/modules/target
 suite=$PWD/modules/memory-suite
@@ -36,7 +39,7 @@ if findmnt -no OPTIONS /dev | grep -qw noexec; then mount -o remount,exec /dev; 
 # Two of their tests only go on for as long as they are told: less than the minutes they have by default.
 env VIRTAX_TRY_QUIET=1 VIRTAX_TRY_DIR="$scratch" VIRTAX_TRY_AWAY_DIR="$scratch" VIRTAX_TRY_FREEZE_SECONDS=30 \
 	VIRTAX_TRY_THREADS="$(($(nproc) > 4 ? $(nproc) : 4))" \
-	VIRTAX_TRY_LOCKING_SECONDS=20 "$suite" --ignored --nocapture --test-threads 1 "${skips[@]}" >"$log" 2>&1 &
+	VIRTAX_TRY_LOCKING_SECONDS=20 timeout -s KILL 1500 "$suite" --ignored --nocapture --test-threads 1 "${skips[@]}" >"$log" 2>&1 &
 tests=$!
 swaps=0 refused=0
 while [ "$how" = with ] && kill -0 $tests 2>/dev/null; do
@@ -48,6 +51,7 @@ while [ "$how" = with ] && kill -0 $tests 2>/dev/null; do
 done
 wait $tests
 rm -rf "$scratch"
-echo "$how reliefs: $(grep '^test result' "$log"); $swaps done, $refused refused"
+echo "$how reliefs: $(grep '^test result' "$log" | tail -1); $swaps done, $refused refused"
+grep -q '^test result.* 29 filtered out' "$log" || { echo "they did not end. The last was:"; grep '^test ' "$log" | tail -1 | cut -c1-200; exit 1; }
 grep -B400 '^failures:' "$log" >/dev/null && sed -n '/^failures:$/,/^test result/p' "$log" | grep '^    ' | sort -u
 true

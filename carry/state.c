@@ -222,6 +222,38 @@ u32 carry_layers_now(const struct carry_engine *engine)
 	return count;
 }
 
+/* What may leave for the put-away file between two looks at it: Away.zig's `bound`, its two batches. */
+#define CARRY_ON_THEIR_WAY 2048
+
+/*
+ * The highest the limit may be lifted: all that machines then hold over the
+ * one they had must still have a place in the put-away file, or the two add
+ * up to more than there is, and stay so. A page on its way there counts as
+ * in it, and room is left for those that leave before the next look.
+ */
+static u64 carry_highest_limit(const struct carry_work *work)
+{
+	const struct carry_engine *from = work->from;
+	u64 taken = READ_ONCE(carry_the(from, Away_used, u64)) + READ_ONCE(carry_the(from, Away_flushing, u64)) +
+		    CARRY_ON_THEIR_WAY;
+	u64 slots = carry_the(from, Away_slots, u64);
+
+	return work->keep + (slots > taken ? slots - taken : 0);
+}
+
+/* A limit that was lifted comes down as the file fills up. */
+static void carry_lower_limit(struct carry_work *work)
+{
+	u64 *keep = &carry_the(work->from, Away_keep, u64);
+	u64 highest;
+
+	if (work->keep == CARRY_NO_LIMIT)
+		return;
+	highest = carry_highest_limit(work);
+	if (READ_ONCE(*keep) > highest)
+		smp_store_release(keep, highest);
+}
+
 /*
  * Waits for the pages on their way to the put-away file to be written and let
  * go of, and for the module's own thread to be back asleep. The limit on
@@ -250,6 +282,7 @@ static int carry_settle(struct carry_work *work)
 			carry_settle_ms = min(2 * carry_settle_ms, 5000);
 			return error;
 		}
+		carry_lower_limit(work);
 		atomic64_inc(from->variable[CARRY_virtax_away_generation]);
 		wake_up_all(from->variable[CARRY_virtax_away_room_queue]);
 		atomic_set(from->variable[CARRY_virtax_away_flushing], 1);
@@ -283,21 +316,20 @@ static u64 carry_limit_for(u64 pages)
  * starts for the put-away file and no fault waits for room. By as much as is
  * needed and no more: a machine that writes faster than this ends is held up
  * again, and the relief tried again; so it is while what the last relief let
- * in is not put away yet. And never by more than the file has room for, or
- * what is held over the limit could not be put away after.
+ * in is not put away yet. And never by more than the file has room for.
  */
 static int carry_lift_limit(struct carry_work *work)
 {
 	struct carry_engine *from = work->from;
-	u64 held = carry_the(from, virtax_held, u64), slots = carry_the(from, Away_slots, u64);
-	u64 used = READ_ONCE(carry_the(from, Away_used, u64)) + READ_ONCE(carry_the(from, Away_flushing, u64));
-	u64 room = slots > used ? slots - used : 0, least = carry_limit_for(held + CARRY_LEAST_PAGES), most;
+	u64 held = carry_the(from, virtax_held, u64), highest;
+	u64 least = carry_limit_for(held + CARRY_LEAST_PAGES), most;
 
 	if (work->keep == CARRY_NO_LIMIT || carry_limit_for(held + CARRY_SPARE_PAGES) <= work->keep)
 		return 0;
-	if (least > work->keep + room)
+	highest = carry_highest_limit(work);
+	if (least > highest)
 		return carry_not(work, -EBUSY, "the machines hold all they may, and the put-away file is full");
-	most = min(carry_limit_for(work->keep + CARRY_SPARE_PAGES), work->keep + room);
+	most = min(carry_limit_for(work->keep + CARRY_SPARE_PAGES), highest);
 	if (least > most)
 		return carry_not(work, -EAGAIN, "the machines hold more than they may, not put away yet");
 	smp_store_release(&carry_the(from, Away_keep, u64), min(carry_limit_for(held + CARRY_SPARE_PAGES), most));
