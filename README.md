@@ -1,0 +1,148 @@
+# Relève
+
+*Relève de la garde: the changing of the guard.*
+
+**Change `virtax_host.ko`, the kernel module that holds every machine's memory,
+under running Virtax machines. Nothing is stopped, nothing is paused, and the
+module keeps its name.**
+
+```console
+$ sudo ./releve swap modules/0.1.28/virtax_host.ko
+the relay stands before 0.1.22: 5 files, 9 mappings; 430 tasks looked at, none is in it by another way
+0.1.28 is loaded as virtax_host, from modules/0.1.28/virtax_host.ko
+4 memories, 4 regions, 10 layers handed over, 4 regions written anew; the machines' gate was shut 7 us
+0.1.22 is unloaded, the relay is gone; virtax_host is 0.1.28 (a0398ee33497), 612 ms in all
+```
+
+## Why
+
+Virtax keeps guest memory in a kernel module of its own. That is what makes a
+clone share its parent's memory, and it is also why the module cannot be
+replaced while a machine runs: every mapping and every open file points into it.
+On a cluster, `virtax-install up` drains the worker first. On one server, it
+says no:
+
+> worker 'worker-0' cannot be updated: it has 2 machine(s) on it […] Stop or
+> hibernate those machines first
+
+The module changed in five of the releases of the last week of December alone.
+
+## What was there before, and what is new here
+
+**[Vmem](https://arxiv.org/abs/2511.09961) (Alibaba Cloud, November 2025) did
+this first**, and in production: a module that owns the memory of running
+machines, replaced under them by swapping `vm_ops` and file operations, in about
+2 µs. If you know that paper, you know the central gesture of this one.
+
+Vmem is built for it from the start: a fixed front module, a list of its own
+mappings, spare fields in its structures. Its memory is reserved and does not
+change while a machine runs, and its authors rule out converting structures
+between versions as "costly and impractical". Relève starts from the other end:
+
+| | Vmem | Relève |
+|---|---|---|
+| the module | written to be replaced | the official `.ko` files, byte for byte, which know nothing of it |
+| memory meanwhile | reserved, fixed | faulted in, copied on write, frozen, merged, put away on disk |
+| shared layers between clones | | still shared after |
+| pages in the put-away file | | stay on disk, change owner |
+| structures of another shape | ruled out | converted, both ways (0.1.22 ↔ 0.1.24 and later) |
+| the new module says no | | machines go back to the old one |
+
+Changing a kernel's running state is an old subject, from
+[Swift et al.'s drivers](https://pages.cs.wisc.edu/~swift/papers/live-update.pdf)
+to [Plugsched](https://github.com/aliyun/plugsched), livepatch and the
+[Live Update Orchestrator](https://docs.kernel.org/core-api/liveupdate.html). We
+found nobody converting the structures of a module that owns running machines'
+memory. We may simply not have seen it.
+
+## Try it
+
+On a server that runs Virtax ([one is enough](https://docs.virtax.dev/setup/one-server)),
+with the kernel's headers, `make`, `gcc` and `dpkg-deb`:
+
+```sh
+make -C carry                 # the relay, for the running kernel
+./releve fetch                # official releases of the module, checked and built, in modules/
+sudo ./releve status
+sudo ./releve swap modules/0.1.28/virtax_host.ko
+```
+
+Then the measure, which makes its own machines and takes them away. Run it as
+the user whose `vx` works:
+
+```sh
+./releve judge --machines 10 --swaps 100
+```
+
+It starts one machine and nine clones of it. In each, a small program never
+stops reading, checking and writing its memory, and notes every time it was held
+up. Then come a hundred reliefs one after another, between random releases,
+while machines beside them are captured, cloned, hibernated and woken. Then the
+same time again without reliefs, to have something to compare with.
+
+## Results
+
+<!-- results -->
+
+## How it works
+
+A small module, the relay, stands for half a second between the machines and
+`virtax_host`: a stand-in at the door while the keys change hands.
+
+1. **Adopt.** Every pointer into the module (open files, mappings, devices) is
+   led to the relay, while in use.
+2. **Prove.** Each task of the system is looked at until it has been seen once
+   with no return address into the old module. No `stop_machine`.
+3. **Rename and load.** The old module gives up its name, and the new one is
+   loaded under it with a plain `insmod`.
+4. **Hand over.** Worker calls wait for about half a millisecond, machines run on.
+   Then faults wait for a few microseconds, while lists, counts and one pointer
+   move. Structures of another shape were written beforehand.
+5. **Probation.** The new module is asked what it holds, by its own ABI. If it
+   refuses, everything goes back.
+6. **Leave.** Pointers lead straight to the new module, the proof is made again,
+   and the old module and the relay are unloaded.
+
+[docs/how-it-works.md](docs/how-it-works.md) has the whole of it, with what
+undoes each step and where it could still be wrong.
+
+It uses Virtax from underneath: its regions, layers, chains and put-away file as
+they are in memory, its ABI (`held`, `put_away`, `regions`) to check the result,
+and `vx` for the machines the measures run on.
+
+## Tests
+
+| what is claimed | how it is checked |
+|---|---|
+| every hop keeps every page | [`tests/hops.sh`](tests/hops.sh): the 30 hops between six releases, looked at page by page |
+| the tests are not blind | [`tests/blind.sh`](tests/blind.sh): the relay gets one thing wrong on purpose, four times; each must be seen |
+| nobody is left in the old code | [`tests/blocked.py`](tests/blocked.py): a fault and a call stopped *inside* the old module with the authors' own test hooks; the relief must be refused, then succeed |
+| each step can be undone | [`tests/refusals.sh`](tests/refusals.sh), and [`tests/real_refusal.sh`](tests/real_refusal.sh), where 0.1.28 really refuses a state 0.1.27 accepts |
+| it can be killed | [`tests/killed.sh`](tests/killed.sh): `kill -9` at a random moment, then `releve recover` |
+| the new module is as good as new | [`tests/official_suite.sh`](tests/official_suite.sh): the authors' own suite, with reliefs under it all along |
+| nothing old is used after | [`tests/on_debug_kernel.sh`](tests/on_debug_kernel.sh): the same on a KASAN kernel |
+
+## Limits
+
+- It replaces the module, not the whole of a release. `virtax-install up` still
+  refuses a single server that carries machines.
+- Known releases only: 0.1.22 and 0.1.24 to 0.1.28. A release whose layout or
+  variables are not known is refused before anything is touched. Adding one is
+  running `layouts/make.py` on its package, and a decision for each new
+  variable.
+- A machine stuck in a fault for good (its put-away file is full, and nothing
+  frees room) makes the relief refused, not forced.
+- While the calls' gate is shut, the put-away limit is not enforced.
+- `/sys/module/virtax_host` is missing for a few milliseconds while the name
+  changes hands. `/dev/virtax-*` never is.
+- It is a hackathon project that writes into the internals of a running kernel.
+  Try it on a server you can restart.
+
+## What was made during the hackathon
+
+All of this repository, between 30 December 2026 and 2 January 2027. The Virtax
+modules and tests it works on are [boxd's](https://github.com/boxd-sh/virtax);
+they are fetched, not copied here. Generated from their packages:
+`carry/layouts.h`, field offsets only.
+
+GPL-2.0, as the kernel's symbols it uses ask for.

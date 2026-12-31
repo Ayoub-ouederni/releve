@@ -1,0 +1,29 @@
+# The measure, on real Virtax machines, on a GitHub runner. A runner is itself
+# a virtual machine: its timings are nested ones, and noisy. Fork and run it.
+name: judge
+on:
+  workflow_dispatch:
+    inputs:
+      machines: { default: "10" }
+      swaps: { default: "100" }
+  push:
+    paths: ["carry/**", "releve", "judge/**", ".github/workflows/judge.yml"]
+jobs:
+  judge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: df -h /; sudo chmod 666 /dev/kvm
+      - name: Virtax on one server, and the measure
+        run: judge/on_this_server.sh --machines ${{ inputs.machines || '10' }} --swaps ${{ inputs.swaps || '100' }}
+        env:
+          POOL: 24GiB
+      - name: What the kernel said
+        if: always()
+        run: sudo dmesg | grep -vE "audit|apparmor" | tail -40
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results
+          path: results/

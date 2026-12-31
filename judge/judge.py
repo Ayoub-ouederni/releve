@@ -57,15 +57,14 @@ def vx_json(*words, wait=60):
 
 
 class Machines:
-    def __init__(self, count, memory, say):
+    def __init__(self, say):
         self.say, self.ids, self.made = say, [], {"machine": [], "point": [], "disk": [], "network": []}
+
+    def start(self, count, memory):
         self.network = self.keep("network", vx_json("network", "create", "--name", NAME)["id"])
-        disk = self.keep("disk", vx_json("disk", "from-image", IMAGE, "--name", NAME)["id"])
-        until = time.monotonic() + 180
-        while (state := vx_json("disk", "get", disk)["state"]) != "ready":
-            if state == "failed" or time.monotonic() > until:
-                raise Failed(f"the image {IMAGE} did not become a disk: {state}")
-            time.sleep(0.5)
+        here = {"aarch64": "arm64", "x86_64": "x86-64"}[os.uname().machine]
+        disk = self.keep("disk", vx_json("disk", "from-image", IMAGE, "--name", NAME, "--architecture", here)["id"])
+        vx("disk", "wait", disk, wait=180)
         self.say(f"the first machine, {memory}, with a witness of {STILL_MIB + RING_MIB} MiB")
         first = self.keep("machine", self.create(disk, "--cpus", 1, "--memory", memory, name=f"{NAME}-0", command=IDLE))
         vx("machine", "fs", "write", first, "/witness", "--input", os.path.join(HERE, "witness"), "--mode", "755")
@@ -239,7 +238,7 @@ def swap(module):
     return json.loads(done.stdout)
 
 
-def judge(count, swaps, modules, memory, seed, out, say=print):
+def judge(count, swaps, modules, memory, seed, out, say=lambda text: print(text, flush=True)):
     began = status()
     if subprocess.run(["gcc", "-O2", "-static", "-o", f"{HERE}/witness", f"{HERE}/witness.c"]).returncode:
         raise Failed("the witness does not compile: it takes gcc and libc's static library")
@@ -249,7 +248,8 @@ def judge(count, swaps, modules, memory, seed, out, say=print):
     result = {"when": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"), "host": host(),
               "asked": {"machines": count, "swaps": swaps, "memory": memory, "seed": seed}, "began": began}
     try:
-        machines = Machines(count, memory, say)
+        machines = Machines(say)
+        machines.start(count, memory)
         with_machines = available_mib()
         holding = status()["holds"]
 
@@ -333,6 +333,7 @@ def report(result):
         "",
         f"  reliefs done                       {swaps['done']} of {swaps['asked']}, in {swaps['seconds']:.0f} s, {len(swaps['hops'])} different hops",
         f"  regions written in another shape   {swaps['regions_written_anew']}",
+        f"  host memory left, before and after {result['memory_mib']['free_with_machines']} MiB, {result['memory_mib']['free_after_swaps']} MiB",
         f"  pages read back and checked        {with_['pages_checked']:,}, {with_['bad_pages']} bad",
         f"  captures, clones, hibernations...  {with_['life']['steps']} steps, {len(with_['life']['failed'])} failed",
         f"  kernel warnings                    {', '.join(result['kernel_wrong']) or 'none'}"]
