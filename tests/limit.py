@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0
+"""The put-away limit through reliefs, with a program that writes as fast as it can.
+
+usage: limit.py DIRECTORY MODULE.ko MODULE.ko
+
+For a host without machines: it gives the module put-away orders of its own,
+with files in DIRECTORY (on a disk), and leaves it with none.
+
+    kept      reliefs while memory pours into the put-away file: what is held
+              goes over the limit by no more than a relief may lift it
+    full      the file full and the writer waiting for room: the relief is
+              refused, and nothing is held over the limit
+    idle      the file full, the memory too, and nobody writing: refused as well,
+              as what is written meanwhile could not be put away after
+    after     with room again the writer goes on, a relief works, and every
+              page reads as it was written last
+"""
+import mmap
+import os
+import sys
+import threading
+import time
+
+import carried
+from carried import PAGE, Made, get, pattern, put, releve
+
+MIB = 2**20 // PAGE
+KEEP = 64 * MIB
+# carry/state.c, carry_lift_limit.
+LIFT = 64 * MIB + (KEEP + 64 * MIB) // 63 + 2048
+
+
+class Writer:
+    """Writes a region from end to end, over and over when it has `rounds`, in a process of its own."""
+
+    def __init__(self, control, pages, rounds):
+        carried.PAGES = self.pages = pages
+        self.region, self.shared = Made(control, f"limit-{rounds}"), mmap.mmap(-1, PAGE)
+        self.child = os.fork()
+        if not self.child:
+            mine = mmap.mmap(self.region.fd, pages * PAGE, mmap.MAP_SHARED)
+            for at in range(pages * rounds):
+                if self.shared[8]:
+                    break
+                put(mine, at % pages, pattern(at % pages, at // pages))
+                self.shared[:8] = (at + 1).to_bytes(8, "little")
+            os._exit(0)
+
+    def written(self):
+        return int.from_bytes(self.shared[:8], "little")
+
+    def end(self, now=False):
+        self.shared[8] = now
+        os.waitpid(self.child, 0)
+
+    def wrong(self):
+        """Pages that do not read as they were written last."""
+        last = self.written()
+        return [page for page in range(self.pages) if get(self.region.other, page) !=
+                (pattern(page, (last - 1 - page) // self.pages) if page < last else bytes(PAGE))]
+
+
+class Watch(threading.Thread):
+    """The most memory the module says it holds, asked all the time."""
+
+    def __init__(self):
+        super().__init__(daemon=True)
+        self.module, self.most, self.over = releve.Module(), 0, False
+        self.start()
+
+    def run(self):
+        while not self.over:
+            self.most = max(self.most, self.module.held()["in_memory"] // PAGE)
+            time.sleep(0.0005)
+
+    def since(self):
+        most, self.most = self.most, 0
+        return most
+
+    def end(self):
+        self.over = True
+        self.join()
+        self.module.close()
+        return self.most
+
+
+def main():
+    where, modules = sys.argv[1], {releve.module_file(path)["version"]: path for path in sys.argv[2:]}
+    module, bad = releve.Module(), []
+    control = os.open("/dev/virtax-control", os.O_RDWR | os.O_CLOEXEC)
+    paths = [os.path.join(where, f"releve-limit-{name}") for name in ("large", "small")]
+
+    def check(what, right, said=""):
+        print(f"{'ok   ' if right else 'WRONG'} {what}{'' if right else f': {said}'}", flush=True)
+        if not right:
+            bad.append(what)
+
+    def order(path, keep, pages=0):
+        if pages:
+            with open(path, "wb") as file:
+                os.posix_fallocate(file.fileno(), 0, pages * PAGE)
+        if failure := module.order_put_away(path, keep):
+            raise SystemExit(f"limit: the module does not take the order to put away in {path}: failure {failure}")
+
+    def relief():
+        now = releve.identity()["version"]
+        try:
+            releve.swap(next(path for version, path in modules.items() if version != now), say=lambda text: None)
+        except releve.Refused as refused:
+            return str(refused)
+
+    writer = None
+    try:
+        order(paths[0], KEEP, 768 * MIB)
+        writer = Writer(control, 512 * MIB, 1000)
+        watch = Watch()
+        time.sleep(2)
+        alone = watch.since()
+        refused = [why for why in (relief() for _ in range(8)) if why]
+        most = watch.end()
+        writer.end(now=True)
+        print(f"      {writer.written() // MIB} MiB written, 8 reliefs, {len(refused)} refused {refused[:1] or ''}")
+        print(f"      held at most {alone // MIB} MiB without a relief and {most // MIB} with them; the limit is {KEEP // MIB}")
+        check("kept: reliefs are done while it writes", len(refused) < 8 and writer.written() > KEEP)
+        check("kept: over the limit by a relief's share at the most", most <= KEEP + LIFT, f"{most // MIB} MiB")
+        check("kept: every page as it was written last", not (wrong := writer.wrong()), f"{len(wrong)} pages")
+        writer.region.remove()
+        writer = None
+
+        order("", releve.NO_LIMIT)
+        order(paths[1], KEEP, 48 * MIB)
+        writer = Writer(control, 110 * MIB, 1)
+        writer.end()
+        time.sleep(0.5)
+        why = relief()
+        check("idle: the relief is refused", why and "is full" in why, str(why))
+        check("idle: every page as it was written last", not (wrong := writer.wrong()), f"{len(wrong)} pages")
+        writer.region.remove()
+
+        writer, watch, seen = Writer(control, 256 * MIB, 1), Watch(), -1
+        while not seen or seen != writer.written():
+            seen = writer.written()
+            time.sleep(0.5)
+        check("full: the writer waits for room", 0 < seen < writer.pages, f"{seen} pages written")
+        why = relief()
+        check("full: the relief is refused", why, "it was done")
+        print(f"      {why}")
+        watch.end()
+        check("full: nothing over the limit", (held := module.held()["in_memory"] // PAGE) <= KEEP, f"{held // MIB} MiB")
+        order(paths[1], releve.NO_LIMIT)
+        writer.end()
+        check("after: a relief works", not (why := relief()), why)
+        check("after: every page as it was written last", not (wrong := writer.wrong()), f"{len(wrong)} pages")
+    finally:
+        if writer:
+            order(paths[1] if os.path.exists(paths[1]) else paths[0], releve.NO_LIMIT)
+            writer.region.remove()
+        order("", releve.NO_LIMIT)
+        for path in filter(os.path.exists, paths):
+            os.unlink(path)
+    raise SystemExit(1 if bad else 0)
+
+
+if __name__ == "__main__":
+    main()

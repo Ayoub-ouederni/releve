@@ -24,6 +24,8 @@ jobs:
         run: sudo tests/refusals.sh modules/0.1.22/virtax_host.ko modules/0.1.28/virtax_host.ko
       - name: Killed at any moment
         run: sudo tests/killed.sh modules/0.1.22/virtax_host.ko modules/0.1.28/virtax_host.ko 40
+      - name: The put-away limit
+        run: sudo tests/limit.py /var/tmp $PWD/modules/0.1.27/virtax_host.ko $PWD/modules/0.1.28/virtax_host.ko
       - name: Mistakes made on purpose are seen
         run: sudo tests/blind.sh modules/0.1.22/virtax_host.ko modules/0.1.28/virtax_host.ko
       - name: What the kernel said

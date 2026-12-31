@@ -119,6 +119,7 @@ and `vx` for the machines the measures run on.
 | the tests are not blind | [`tests/blind.sh`](tests/blind.sh): the relay gets one thing wrong on purpose, four times; each must be seen |
 | nobody is left in the old code | [`tests/blocked.py`](tests/blocked.py): a fault and a call stopped *inside* the old module with the authors' own test hooks; the relief must be refused, then succeed |
 | each step can be undone | [`tests/refusals.sh`](tests/refusals.sh), and [`tests/real_refusal.sh`](tests/real_refusal.sh), where 0.1.28 really refuses a state 0.1.27 accepts |
+| the memory limit holds | [`tests/limit.py`](tests/limit.py): reliefs while a program writes far more than the limit, as fast as it can |
 | it can be killed | [`tests/killed.sh`](tests/killed.sh): `kill -9` at a random moment, then `releve recover` |
 | the new module is as good as new | [`tests/official_suite.sh`](tests/official_suite.sh): the authors' own suite, with reliefs under it all along |
 | nothing old is used after | [`tests/on_debug_kernel.sh`](tests/on_debug_kernel.sh): the same on a KASAN kernel |
@@ -131,10 +132,11 @@ and `vx` for the machines the measures run on.
   variables are not known is refused before anything is touched. Adding one is
   running `layouts/make.py` on its package, and a decision for each new
   variable.
-- A machine stuck in a fault for good (its put-away file is full, and nothing
-  frees room) makes the relief refused, not forced.
-- While the calls' gate is shut, machines may hold 64 MiB more than the put-away
-  limit.
+- A machine stuck in a fault (the put-away file is full, and it waits for room)
+  makes the relief refused, not forced.
+- With a put-away limit, machines may hold up to 64 MiB more than it for the half
+  millisecond the worker's calls wait. When the put-away file has no room for
+  that, the relief is refused.
 - `/sys/module/virtax_host` is missing for a few milliseconds while the name
   changes hands. `/dev/virtax-*` never is.
 - It is a hackathon project that writes into the internals of a running kernel.

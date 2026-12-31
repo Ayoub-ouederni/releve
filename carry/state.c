@@ -264,32 +264,37 @@ static int carry_settle(struct carry_work *work)
 	return 0;
 }
 
-/* How much more than their limit machines may hold for the time it is lifted: 64 MiB. */
+/* What machines may write while the limit is lifted before they are held up again: 64 MiB, and 4 at the least. */
 #define CARRY_SPARE_PAGES (SZ_64M >> PAGE_SHIFT)
-#define CARRY_LEAST_MARGIN 2048
+#define CARRY_LEAST_PAGES (SZ_4M >> PAGE_SHIFT)
+
+/* The limit under which this many pages may be held and none is put away: Away.zig's margin comes on top. */
+static u64 carry_limit_for(u64 pages)
+{
+	return pages + pages / 63 + 2048;
+}
 
 /*
  * Lifts the limit on memory for the time a hand-over takes, so that no page
- * starts for the put-away file and no fault waits for room. By so much and no
- * more: a machine that writes faster than this ends is held up again, and the
- * relief refused. The module puts pages away from some margin under its limit
- * on (Away.zig, margin), which is added. With the file full, what is held over
- * the limit could not be put away after: then it is not lifted at all.
+ * starts for the put-away file and no fault waits for room. By as much as is
+ * needed and no more: a machine that writes faster than this ends is held up
+ * again, and the relief tried again. And never by more than the file has room
+ * for, or what is held over the limit could not be put away after.
  */
 static int carry_lift_limit(struct carry_work *work)
 {
 	struct carry_engine *from = work->from;
-	u64 keep = carry_the(from, Away_keep, u64), held = carry_the(from, virtax_held, u64);
-	u64 most = max(keep, held) + CARRY_SPARE_PAGES;
+	u64 held = carry_the(from, virtax_held, u64), slots = carry_the(from, Away_slots, u64);
+	u64 used = READ_ONCE(carry_the(from, Away_used, u64)) + READ_ONCE(carry_the(from, Away_flushing, u64));
+	u64 room = slots > used ? slots - used : 0;
 
-	work->keep = keep;
-	if (keep == CARRY_NO_LIMIT)
+	work->keep = carry_the(from, Away_keep, u64);
+	if (work->keep == CARRY_NO_LIMIT || carry_limit_for(held + CARRY_SPARE_PAGES) <= work->keep)
 		return 0;
-	if (held + min(keep / 8, CARRY_SPARE_PAGES) >= keep &&
-	    READ_ONCE(carry_the(from, Away_used, u64)) + READ_ONCE(carry_the(from, Away_flushing, u64)) >=
-		    carry_the(from, Away_slots, u64))
-		return carry_not(work, -EBUSY, "the put-away file is full, and the machines hold all they may");
-	smp_store_release(&carry_the(from, Away_keep, u64), most + most / 63 + CARRY_LEAST_MARGIN);
+	if (carry_limit_for(held + CARRY_LEAST_PAGES) > work->keep + room)
+		return carry_not(work, -EBUSY, "the machines hold all they may, and the put-away file is full");
+	smp_store_release(&carry_the(from, Away_keep, u64),
+			  min(carry_limit_for(held + CARRY_SPARE_PAGES), work->keep + room));
 	return 0;
 }
 

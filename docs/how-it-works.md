@@ -102,9 +102,9 @@ gives up and reopens by itself after a bounded time. Then:
 
 1. The calls' gate closes, at a moment no call is inside if there is one within
    a fifth of a second: a long call (a merge, a large layer given up) then holds
-   up nobody else. The put-away limit is raised by 64 MiB for that moment, and
-   the writes under way to the put-away file are waited for: no page is between
-   memory and disk.
+   up nobody else. The put-away limit is raised for that moment, by 64 MiB at
+   the most and by no more than the file has room for, and the writes under way
+   to the file are waited for: no page is between memory and disk.
 2. Everything the module holds is walked and checked against the layout its
    release is known to have. Were the layout another, this would not add up, and
    the relief is refused.
@@ -148,7 +148,7 @@ changed, an operation the relay does not stand for.
 |---|---|---|
 | a task stopped inside the old module | adopt | the relay leaves, nothing changed |
 | a call that does not end | hand over | retried for a minute, other calls never wait more than 0.1 s at a time |
-| a full put-away file, and machines that hold all they may | hand over | the new module is unloaded; with room in the file it works |
+| a full put-away file, and machines that hold all they may ([`tests/limit.py`](../tests/limit.py)) | hand over | the new module is unloaded; with room in the file it works |
 | a new module of an unknown release | hand over | the new module is unloaded |
 | the new module does not accept the state | probation | handed back, unloaded |
 
@@ -169,7 +169,7 @@ already has the machines, and they go back.
 - **`/sys/module/virtax_host` is missing** for the few milliseconds between the
   old module giving up its name and the new one taking it. `/dev/virtax-*` never
   is.
-- **The put-away limit is raised** by about 64 MiB while the calls' gate is
+- **The put-away limit is raised** by up to 64 MiB while the calls' gate is
   closed. A machine that writes that much in half a millisecond waits, and the
   relief is tried again. On a disk so slow that the writes under way take longer
   than a tenth of a second, calls wait for them: longer at each try, five
