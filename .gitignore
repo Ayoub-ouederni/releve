@@ -9,3 +9,4 @@ __pycache__/
 judge/witness
 modules.order
 modules/
+tests/spin

@@ -21,6 +21,8 @@ jobs:
         run: ./releve fetch
       - name: Every hop
         run: sudo insmod modules/0.1.27/virtax_host.ko && sudo tests/hops.sh
+      - name: A task that never gives its processor up
+        run: sudo tests/busy.sh modules/0.1.27/virtax_host.ko modules/0.1.28/virtax_host.ko
       - name: Stopped at each step
         run: sudo tests/refusals.sh modules/0.1.22/virtax_host.ko modules/0.1.28/virtax_host.ko
       - name: Killed at any moment
