@@ -5,6 +5,8 @@
     releve status                 what is loaded, what it holds, what could take over
     releve swap [MODULE.ko]       hand the machines over to MODULE.ko (default: the
                                   module installed for this kernel) and unload the old one
+    releve recover                end a relief that was cut short: forward when the new
+                                  module has the machines, back when it does not
 
 Every step has one that undoes it. Whatever goes wrong before the end, the
 machines are left with the module they had.
@@ -12,10 +14,12 @@ machines are left with the module they had.
 import argparse
 import contextlib
 import ctypes
+import errno
 import fcntl
 import glob
 import json
 import os
+import signal
 import struct
 import subprocess
 import sys
@@ -30,6 +34,10 @@ AT_FDCWD, RENAME_EXCHANGE = -100, 2
 
 class Refused(Exception):
     """A step was not done, and changed nothing."""
+
+
+class Unfinished(Exception):
+    """The machines are well, on the module named, but the relay cannot leave yet."""
 
 
 def run(*words):
@@ -128,8 +136,23 @@ class Carry:
             raise Refused(f"{command.split()[0]}: {trouble}") from error
         return self.tell()
 
+    def leave(self, say, seconds=60):
+        """Every hook leads past the relay again. A call that came by it is given time to end."""
+        until = time.monotonic() + seconds
+        while True:
+            try:
+                return self.do("leave")
+            except Refused as refused:
+                if refused.__cause__.errno not in (errno.EAGAIN, errno.EBUSY) or time.monotonic() > until:
+                    raise Unfinished(f"{refused}. The machines run on {identity()['version']}; "
+                                     f"end the relief with `releve recover` once that call has ended") from refused
+                say(f"not yet: {refused}")
+                time.sleep(0.2)
+
     def close(self):
-        os.close(self.fd)
+        if self.fd is not None:
+            os.close(self.fd)
+            self.fd = None
 
 
 def exchange(one, other):
@@ -143,7 +166,7 @@ class Undo(contextlib.AbstractContextManager):
     """What to undo, last first, when a step is refused."""
 
     def __init__(self, say):
-        self.steps, self.say = [], say
+        self.steps, self.say, self.whatever_happens = [], say, lambda: None
 
     def then(self, name, step):
         self.steps.append((name, step))
@@ -156,13 +179,15 @@ class Undo(contextlib.AbstractContextManager):
             try:
                 step()
                 self.say(f"undone: {name}")
-            except (Refused, OSError) as failed:
+            except (Refused, Unfinished, OSError) as failed:
                 self.say(f"NOT undone: {name}: {failed}")
+                self.whatever_happens()
                 break
         return False
 
 
-def swap(path, say=print, calls_ms=2000, tries=30, fail_at=0, relay=(f"{HERE}/carry/{CARRY}.ko",)):
+def swap(path, say=print, calls_ms=2000, tries=30, patience=60, fail_at=0,
+         relay=(f"{HERE}/carry/{CARRY}.ko",)):
     """One relief. Returns what it measured; raises Refused with everything as before."""
     if loaded(CARRY) or loaded(RETIRED):
         raise Refused("a relief is under way, or one was left half done: see `releve status`")
@@ -185,12 +210,13 @@ def swap(path, say=print, calls_ms=2000, tries=30, fail_at=0, relay=(f"{HERE}/ca
             time.sleep(0.01)
         carry = Carry()
         undo.then("the relay is closed", carry.close)
+        undo.whatever_happens = carry.close
         module = Module()
         try:
             told = carry.do(f"adopt {module.fd}")
         finally:
             module.close()
-        undo.then("the module is led to directly again", lambda: carry.do("leave"))
+        undo.then("the module is led to directly again", lambda: carry.leave(say, patience))
         lap("adopt_ms", since)
         moved, proof = told["moved"], told["proof"]
         say(f"the relay stands before {before['version']}: {moved['files']} files, {moved['mappings']} mappings; "
@@ -210,7 +236,7 @@ def swap(path, say=print, calls_ms=2000, tries=30, fail_at=0, relay=(f"{HERE}/ca
                 told = carry.do(f"hand-over {calls_ms} {fail_at}")
                 break
             except Refused as refused:
-                if fail_at or not left or refused.__cause__.errno != 11:
+                if fail_at or not left or refused.__cause__.errno != errno.EAGAIN:
                     raise
                 say(f"not yet: {refused}")
                 time.sleep(0.2)
@@ -245,10 +271,14 @@ def swap(path, say=print, calls_ms=2000, tries=30, fail_at=0, relay=(f"{HERE}/ca
         carry.do("name-devices")
         undo.then("the devices' names", lambda: carry.do("unname-devices"))
 
-        since = time.monotonic()
-        told = carry.do("leave")
-        # From here there is nothing to go back to: the old module holds nothing and nobody is in it.
+        # From here there is no way back, and none is needed: the hooks go to the new module, past the gates.
         undo.forget()
+        since = time.monotonic()
+        try:
+            told = carry.leave(say, patience)
+        except Unfinished:
+            carry.close()
+            raise
         lap("leave_ms", since)
     gates = told["gates"]
     carry.close()
@@ -262,6 +292,44 @@ def swap(path, say=print, calls_ms=2000, tries=30, fail_at=0, relay=(f"{HERE}/ca
         f"({after['build_id'][:12]}), {times['whole_ms']:.0f} ms in all")
     return {"before": before, "after": after, "times": times, "handover": done, "gates": gates,
             "moved": moved, "proof": proof, "proof_front": told["proof_front"], "proof_old": told["proof_old"]}
+
+
+def recover(say=print):
+    """Ends a relief that was cut short, wherever it was."""
+    if not loaded(CARRY):
+        if loaded(RETIRED):
+            run("rmmod", RETIRED)
+            say(f"{RETIRED} is unloaded")
+        else:
+            say("no relief is under way")
+        return
+    carry = Carry()
+    try:
+        state = carry.tell()["state"]
+        say(f"the relief stopped with the relay {state}")
+        if state == "handed":
+            for name in DEVICES:
+                # /dev/NAME must be the device of the module that has the machines, whatever step this stopped at.
+                now, other = f"/dev/{name}", next(filter(os.path.exists, (f"/dev/{name}.new", f"/dev/{name}.old")), None)
+                new = next(filter(None, (slurp(f"/sys/class/misc/{name}.new/dev"), slurp(f"/sys/class/misc/{name}/dev"))))
+                if other and os.stat(now).st_rdev != os.makedev(*map(int, new.split(":"))):
+                    exchange(now, other)
+                if os.path.exists(f"/dev/{name}.new"):
+                    os.rename(f"/dev/{name}.new", f"/dev/{name}.old")
+            if os.path.exists(f"/sys/class/misc/{DEVICES[0]}.new"):
+                carry.do("name-devices")
+        elif state == "renamed":
+            if loaded(OFFICIAL):
+                run("rmmod", OFFICIAL)
+            carry.do("unrename")
+        if state != "alone":
+            carry.leave(say, seconds=5)
+    finally:
+        carry.close()
+    if loaded(RETIRED):
+        run("rmmod", RETIRED)
+    run("rmmod", CARRY)
+    say(f"ended: the machines have {identity()['version']} ({identity()['build_id'][:12]}), and the relay is gone")
 
 
 def status():
@@ -290,6 +358,7 @@ def main():
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("status")
+    commands.add_parser("recover")
     one = commands.add_parser("swap")
     one.add_argument("module", nargs="?")
     one.add_argument("--json", action="store_true", help="print the measures as JSON at the end")
@@ -298,9 +367,13 @@ def main():
     options = parser.parse_args()
     if os.geteuid():
         parser.error("this needs root")
+    # Asked to stop, it undoes what it began, as for a step refused.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit("releve: stopped"))
     try:
         if options.command == "status":
             status()
+        elif options.command == "recover":
+            recover()
         elif options.command == "swap":
             say = (lambda text: print(text, file=sys.stderr)) if options.json else print
             told = swap(options.module or installed_module(), say=say, fail_at=options.fail_at)
@@ -308,6 +381,8 @@ def main():
                 print(json.dumps(told))
     except (Refused, OSError) as error:
         raise SystemExit(f"releve: refused: {error}")
+    except Unfinished as error:
+        raise SystemExit(f"releve: not ended: {error}")
 
 
 if __name__ == "__main__":

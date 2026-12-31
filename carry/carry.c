@@ -20,9 +20,14 @@ enum carry_state {
 	CARRY_BEFORE, /* stands before the module that was there */
 	CARRY_RENAMED, /* and that module has given its name up */
 	CARRY_HANDED, /* and another, loaded under that name, has the machines */
+	/*
+	 * The hooks lead past the front again, but a call that came by it has
+	 * not ended. The gates count nothing any more: only leaving is left.
+	 */
+	CARRY_LEAVING,
 };
 
-static const char *const carry_states[] = { "alone", "before", "renamed", "handed" };
+static const char *const carry_states[] = { "alone", "before", "renamed", "handed", "leaving" };
 
 static DEFINE_MUTEX(carry_steps);
 static enum carry_state carry_state;
@@ -111,6 +116,7 @@ static int carry_adopt(int descriptor)
 	struct carry_hooks front, behind;
 	struct module *module;
 	struct file *file;
+	char why[sizeof(carry_trouble)];
 	int error;
 
 	if (carry_state != CARRY_ALONE)
@@ -157,10 +163,14 @@ static int carry_adopt(int descriptor)
 		carry_state = CARRY_BEFORE;
 		return 0;
 	}
+	strscpy(why, carry_trouble, sizeof(why));
 	if (carry_step_back() == 0) {
 		module_put(module);
 		module_put(THIS_MODULE);
+	} else {
+		carry_state = CARRY_LEAVING;
 	}
+	strscpy(carry_trouble, why, sizeof(carry_trouble));
 	return error;
 }
 
@@ -252,16 +262,19 @@ static int carry_name_devices(bool new)
  * machines. After a hand-over, nobody must be left in the old module
  * either: it was entered by the gates alone, and those were empty when it
  * changed, but for its own thread and for a worker of the kernel's that may
- * still have been returning from its last work for it.
+ * still have been returning from its last work for it. When a call that came
+ * by the front does not end, the machines are well where they are, and this
+ * may be asked again later.
  */
 static int carry_depart(void)
 {
-	bool handed = carry_state == CARRY_HANDED;
+	bool handed = carry_next && carry_behind == carry_next;
 	struct module *new = handed ? carry_next->module : NULL;
 	int error, at;
 
-	if (carry_state != CARRY_BEFORE && !handed)
+	if (carry_state != CARRY_BEFORE && carry_state != CARRY_HANDED && carry_state != CARRY_LEAVING)
 		return carry_refuse(-EINVAL, "not a time to leave");
+	carry_state = CARRY_LEAVING;
 	/* Nobody opens the old module's devices any more: it holds nothing. */
 	for (at = 0; handed && at < CARRY_DEVICES; at++)
 		smp_store_release(&carry_old.device[at]->fops, NULL);
