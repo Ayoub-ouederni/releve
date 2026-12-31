@@ -345,9 +345,9 @@ KNOWN = ("0.1.22", "0.1.24", "0.1.25", "0.1.26", "0.1.27", "0.1.28")
 
 def fetch(versions, say=print):
     """The official package of each version, checked against its release's sums, built for this kernel."""
-    build = f"/lib/modules/{os.uname().release}/build"
+    build = os.environ.get("RELEVE_HEADERS", f"/lib/modules/{os.uname().release}/build")
     if not os.path.exists(f"{build}/Makefile"):
-        raise Refused(f"no headers for this kernel at {build}")
+        raise Refused(f"no kernel headers at {build}")
     for version in versions:
         package = f"virtax-host-dkms_{version}_all.deb"
         with tempfile.TemporaryDirectory() as scratch:

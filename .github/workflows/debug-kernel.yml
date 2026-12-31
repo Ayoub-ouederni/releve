@@ -1,0 +1,46 @@
+# The same reliefs on a kernel that checks every access to memory: a use of
+# anything the old module left behind would be told here.
+name: debug kernel
+on:
+  push:
+    paths: ["carry/**", "releve", "tests/**", ".github/workflows/debug-kernel.yml"]
+  workflow_dispatch:
+env:
+  LINUX: "7.0"
+jobs:
+  kasan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq flex bison bc libelf-dev libssl-dev dwarves qemu-system-x86 busybox-static >/dev/null
+          python3 -m venv ~/vng && ~/vng/bin/pip -q install virtme-ng
+          sudo chmod 666 /dev/kvm
+      - id: kernel
+        uses: actions/cache@v4
+        with:
+          path: ~/linux
+          key: linux-${{ env.LINUX }}-${{ hashFiles('tests/debug.config') }}
+      - name: The kernel
+        if: steps.kernel.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/linux && cd ~/linux
+          curl -fsSL https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-$LINUX.tar.xz | tar -xJ --strip-components=1
+          export PATH=$HOME/vng/bin:$PATH
+          vng --kconfig --config $GITHUB_WORKSPACE/tests/debug.config
+          grep -E '^CONFIG_(KASAN|KALLSYMS_ALL|DEBUG_KMEMLEAK|DEBUG_ATOMIC_SLEEP|MODULE_UNLOAD|TASKS_RCU|PREEMPT)' .config
+          make -j$(nproc) bzImage modules_prepare 2>&1 | tail -3
+          cp vmlinux.symvers Module.symvers
+          rm -f vmlinux.o .tmp_vmlinux*
+      - name: The relay and the official modules, for that kernel
+        run: |
+          make -C carry KERNELDIR=$HOME/linux
+          RELEVE_HEADERS=$HOME/linux ./releve fetch 0.1.22 0.1.24 0.1.27 0.1.28
+      - name: On that kernel
+        run: |
+          export PATH=$HOME/vng/bin:$PATH
+          vng --run ~/linux/arch/x86/boot/bzImage --user root --cpus 4 --memory 6G --rwdir=$GITHUB_WORKSPACE -- "cd $GITHUB_WORKSPACE && tests/on_debug_kernel.sh" 2>&1 </dev/null | tee said
+          grep -q '^== everything held' said
