@@ -253,9 +253,20 @@ def host():
             "bare_metal": virtual in ("", "none"), "virtualization": virtual or "none"}
 
 
-def available_mib():
+def meminfo():
     with open("/proc/meminfo") as file:
-        return int(re.search(r"MemAvailable:\s*(\d+)", file.read())[1]) // 1024
+        return {name: int(kib) // 1024 for name, kib in re.findall(r"^(\w+):\s*(\d+)", file.read(), re.M)}
+
+
+def available_mib():
+    return meminfo()["MemAvailable"]
+
+
+def in_use():
+    """Who uses the host's memory, in MiB. What a relief lost would be the kernel's: it has nothing else."""
+    now = meminfo()
+    programs, files = now["AnonPages"], now["Buffers"] + now["Cached"] + now["SReclaimable"]
+    return {"programs": programs, "kernel": now["MemTotal"] - now["MemFree"] - files - programs}
 
 
 def settled_mib(patience=120):
@@ -289,7 +300,7 @@ def judge(count, swaps, modules, memory, seed, out, say=lambda text: print(text,
     began = status()
     if subprocess.run(["gcc", "-O2", "-static", "-o", f"{HERE}/witness", f"{HERE}/witness.c"]).returncode:
         raise Failed("the witness does not compile: it takes gcc and libc's static library")
-    taints, free = wrong_taints(), available_mib()
+    taints, free, used = wrong_taints(), available_mib(), in_use()
     chance = random.Random(seed)
     machines = life = look = before = None
     result = {"when": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"), "host": host(),
@@ -341,7 +352,7 @@ def judge(count, swaps, modules, memory, seed, out, say=lambda text: print(text,
             machines.clear()
             for one in look or []:
                 one.pop("hold", None)
-            gone = settled_mib()
+            gone, still_used = settled_mib(), in_use()
 
     faults = [one["gates"]["fault_longest_ns"] / 1000 for one in done]
     shut = [one["handover"]["faults_shut_ns"] / 1000 for one in done]
@@ -360,6 +371,7 @@ def judge(count, swaps, modules, memory, seed, out, say=lambda text: print(text,
         "settled_first": settled, "reads_tried_again": machines.unanswered, "with": spell(looks["with"]), "without": spell(looks["without"]), "life": lived,
         "memory_mib": {"held_for_machines": holding["in_memory"] >> 20, "held_after_reliefs": held_after["in_memory"] >> 20,
                        "free_before_machines": free, "free_with_machines": with_machines, "free_once_they_are_gone": gone,
+                       "used_before_machines": used, "used_once_they_are_gone": still_used,
                        "a_relief_itself": round(max((one["handover"]["extra_kib"] for one in done), default=0) / 1024, 1)},
         "kernel_wrong": sorted(wrong_taints() - taints), "ended": status()})
     os.makedirs(out, exist_ok=True)
@@ -391,7 +403,8 @@ def report(result):
         f"  reliefs done                       {swaps['done']} of {swaps['asked']}, in {swaps['seconds']:.0f} s, {len(swaps['hops'])} different hops",
         f"  regions written in another shape   {swaps['regions_written_anew']}",
         f"  memory a relief takes for itself   {memory['a_relief_itself']} MiB, while it lasts",
-        f"  host memory free without machines  {memory['free_before_machines']} MiB before, {memory['free_once_they_are_gone']} MiB after",
+        *(f"  the host without machines, {who:8} {memory['used_before_machines'][who]} MiB before, {memory['used_once_they_are_gone'][who]} MiB after"
+          for who in ("kernel", "programs")),
         f"  pages read back and checked        {with_['pages_checked']:,}, {with_['bad_pages']} bad",
         f"  captures, clones, hibernations...  {lived['steps']} steps under reliefs, {len(lived['failed'])} failed",
         f"  kernel warnings                    {', '.join(result['kernel_wrong']) or 'none'}"]

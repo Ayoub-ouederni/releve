@@ -241,7 +241,7 @@ def swap(path, say=print, calls_ms=2000, tries=30, patience=60, fail_at=0,
         run("insmod", new["path"])
         undo.then("the new module is unloaded", lambda: run("rmmod", OFFICIAL))
         lap("load_ms", since)
-        say(f"{new['version']} is loaded as {OFFICIAL}, from {new['path']}")
+        say(f"{new['version']} is loaded as {OFFICIAL}, from {path}")
 
         since = time.monotonic()
         back = "the old module has the machines again", lambda: carry.do(f"hand-back {max(calls_ms, 10000)}")

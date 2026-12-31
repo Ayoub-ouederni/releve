@@ -7,11 +7,14 @@ under running Virtax machines. Nothing is stopped, nothing is paused, and the
 module keeps its name.**
 
 ```console
+$ sudo rmmod virtax_host
+rmmod: ERROR: Module virtax_host is in use
+
 $ sudo ./releve swap modules/0.1.28/virtax_host.ko
-the relay stands before 0.1.22: 5 files, 9 mappings; 430 tasks looked at, none is in it by another way
+the relay stands before 0.1.22: 5 files, 9 mappings; 469 tasks looked at, none is in it by another way
 0.1.28 is loaded as virtax_host, from modules/0.1.28/virtax_host.ko
-4 memories, 4 regions, 10 layers handed over, 4 regions written anew; the machines' gate was shut 7 us
-0.1.22 is unloaded, the relay is gone; virtax_host is 0.1.28 (a0398ee33497), 612 ms in all
+4 memories, 4 regions, 5 layers handed over, 4 regions written anew; the machines' gate was shut 6 us
+0.1.22 is unloaded, the relay is gone; virtax_host is 0.1.28 (709c8ffdb088), 476 ms in all
 ```
 
 ## Why
@@ -68,14 +71,15 @@ sudo ./releve status
 sudo ./releve swap modules/0.1.28/virtax_host.ko
 ```
 
-Then the measure, which makes its own machines and takes them away. Run it as
+Then the measures, which make their own machines and take them away. Run them as
 the user whose `vx` works:
 
 ```sh
-./releve judge --machines 10 --swaps 100
+judge/one.py modules/0.1.22/virtax_host.ko modules/0.1.28/virtax_host.ko   # one relief under four machines, shown
+./releve judge --machines 10 --swaps 100                                   # a hundred under ten, measured
 ```
 
-It starts one machine and nine clones of it. In each, a small program never
+The second starts one machine and nine clones of it. In each, a small program never
 stops reading, checking and writing its memory, and notes every time it was held
 up. Then come a hundred reliefs, between random releases, while machines beside
 them are captured, cloned, hibernated and woken. They come in four spells, in
