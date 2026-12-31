@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0
 """The put-away limit through reliefs, with a program that writes as fast as it can.
 
-usage: limit.py DIRECTORY MODULE.ko MODULE.ko [filling]    (filling: that case alone)
+usage: limit.py DIRECTORY MODULE.ko MODULE.ko [slow]    (slow: `kept` and `filling`, for slow_disk.sh)
 
 For a host without machines: it gives the module put-away orders of its own,
 with files in DIRECTORY (on a disk), and leaves it with none.
@@ -14,8 +14,7 @@ with files in DIRECTORY (on a disk), and leaves it with none.
     idle      the file full, the memory too, and nobody writing: refused as well,
               as what is written meanwhile could not be put away after
     filling   the relief comes as the file fills up: once it is full, nothing is
-              held over the limit. A disk of middling speed is where that is
-              hard (slow_disk.sh)
+              held over the limit
     after     with room again the writer goes on, a relief works, and every
               page reads as it was written last
     asked     a put-away turned on and off all along, as a worker may: each
@@ -37,8 +36,8 @@ from carried import PAGE, Made, get, pattern, put, releve
 
 MIB = 2**20 // PAGE
 KEEP = 64 * MIB
-# carry/state.c, carry_lift_limit: 64 MiB, and the module's margin.
-LIFT = 64 * MIB + (KEEP + 64 * MIB) // 63 + 2048
+# carry/state.c, CARRY_MOST_PAGES.
+LIFT = 64 * MIB
 
 
 class Writer:
@@ -148,12 +147,30 @@ def main():
         except releve.Refused as refused:
             return str(refused)
 
+    def kept():
+        nonlocal writer
+        order(paths[0], KEEP, 768 * MIB)
+        writer = Writer(control, 512 * MIB, 1000)
+        watch = Watch()
+        time.sleep(2)
+        alone = watch.since()
+        refused = [why for why in (relief() for _ in range(8)) if why]
+        most = watch.end()
+        writer.end(now=True)
+        print(f"      {writer.written() // MIB} MiB written, 8 reliefs, {len(refused)} refused {refused[:1] or ''}")
+        print(f"      held at most {alone // MIB} MiB without a relief and {most // MIB} with them; the limit is {KEEP // MIB}")
+        check("kept: reliefs are done while it writes", not refused and writer.written() > KEEP)
+        check("kept: over the limit by a relief's share at the most", most <= max(alone, KEEP) + LIFT + MIB, f"{most // MIB} MiB")
+        check("kept: every page as it was written last", not (wrong := writer.wrong()), f"{len(wrong)} pages")
+        writer.region.remove()
+        writer = None
+
     def filling():
         nonlocal writer
         held, told, ready = [], [], mmap.mmap(-1, 256 * MIB * PAGE)
         for page in range(256 * MIB):
             ready[page * PAGE:(page + 1) * PAGE] = pattern(page, 0)
-        for room in (60, 45, 30, 22):
+        for room in (60, 30, 12, 5):
             order(paths[1], releve.NO_LIMIT, 96 * MIB)
             order(paths[1], KEEP)
             writer = Writer(control, 256 * MIB, 1, ready)
@@ -178,24 +195,12 @@ def main():
 
     writer = None
     try:
-        if sys.argv[4:] == ["filling"]:
+        if sys.argv[4:] == ["slow"]:
+            kept()
+            order("", releve.NO_LIMIT)
             filling()
             return bad
-        order(paths[0], KEEP, 768 * MIB)
-        writer = Writer(control, 512 * MIB, 1000)
-        watch = Watch()
-        time.sleep(2)
-        alone = watch.since()
-        refused = [why for why in (relief() for _ in range(8)) if why]
-        most = watch.end()
-        writer.end(now=True)
-        print(f"      {writer.written() // MIB} MiB written, 8 reliefs, {len(refused)} refused {refused[:1] or ''}")
-        print(f"      held at most {alone // MIB} MiB without a relief and {most // MIB} with them; the limit is {KEEP // MIB}")
-        check("kept: reliefs are done while it writes", len(refused) < 8 and writer.written() > KEEP)
-        check("kept: over the limit by a relief's share at the most", most <= max(alone, KEEP) + LIFT + MIB, f"{most // MIB} MiB")
-        check("kept: every page as it was written last", not (wrong := writer.wrong()), f"{len(wrong)} pages")
-        writer.region.remove()
-        writer = None
+        kept()
 
         order("", releve.NO_LIMIT)
         order(paths[1], KEEP, 48 * MIB)

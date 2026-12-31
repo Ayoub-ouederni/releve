@@ -115,11 +115,12 @@ gives up and reopens by itself after a bounded time. Then:
 
 1. The calls' gate closes, at a moment no call is inside if there is one within
    a fifth of a second: a long call (a merge, a large layer given up) then holds
-   up nobody else. The put-away limit is raised for that moment, by 64 MiB at
-   the most and by no more than the file has room for, and comes down again if
-   the file fills up meanwhile: what is over the limit always has a place there.
-   The writes under way to the file are waited for: no page is between memory
-   and disk.
+   up nobody else. Nothing more leaves for the put-away file, by a brake the
+   module already has: after a write that failed it puts nothing away for a
+   second, and it is told that one just did. What is on its way there is waited
+   for, so that no page is between memory and disk. The put-away limit is raised
+   meanwhile, by 16 MiB and never by more than the file has room for, so that no
+   machine waits for room inside the module.
 2. Everything the module holds is walked and checked against the layout its
    release is known to have. Were the layout another, this would not add up, and
    the relief is refused.
@@ -218,8 +219,9 @@ had just turned off. The authors' own suite showed it.)
 - **`/sys/module/virtax_host` is missing** for the few milliseconds between the
   old module giving up its name and the new one taking it. `/dev/virtax-*` never
   is.
-- **The put-away limit is raised** by up to 64 MiB while the calls' gate is
-  closed. A machine that writes that much in half a millisecond waits, and the
-  relief is tried again. On a disk so slow that the writes under way take longer
-  than a tenth of a second, calls wait for them: longer at each try, five
-  seconds at the most.
+- **The put-away limit is raised** by 16 MiB while the calls' gate is closed,
+  and up to 64 when a try has to be made again. A machine that writes faster than
+  the disk pays for it: it is held up until what it was let write is put away. On
+  a disk that took 60 MiB a second, the longest it went without a page written
+  was 170 ms with a relief and 45 without. Calls wait for the writes under way,
+  8 MiB at the most.

@@ -99,6 +99,8 @@ struct carry_work {
 	u32 head_count;
 	void *first_region;
 	u64 keep;
+	/* When a write to the put-away file last failed, and what is said of it meanwhile (carry_hold_back). */
+	u64 failed_at, told_failed_at;
 	/* All that stopped it is a machine's touch that did not end in time. */
 	bool in_the_way;
 	char *why;
@@ -222,44 +224,36 @@ u32 carry_layers_now(const struct carry_engine *engine)
 	return count;
 }
 
-/* What may leave for the put-away file between two looks at it: Away.zig's `bound`, its two batches. */
-#define CARRY_ON_THEIR_WAY 2048
-
 /*
- * The highest the limit may be lifted: all that machines then hold over the
- * one they had must still have a place in the put-away file, or the two add
- * up to more than there is, and stay so. A page on its way there counts as
- * in it, and room is left for those that leave before the next look.
+ * Nothing more leaves for the put-away file while a hand-over goes on.
+ * virtax_host has a brake for that: after a write to the file that failed, it
+ * puts nothing away for a second (Away.zig: failed_at, rest_ms). Here it is
+ * told that one failed just now, over and over; what it knew before comes back
+ * after (carry_let_leave), or goes to the new module.
  */
-static u64 carry_highest_limit(const struct carry_work *work)
+static void carry_hold_back(struct carry_work *work)
 {
-	const struct carry_engine *from = work->from;
-	u64 taken = READ_ONCE(carry_the(from, Away_used, u64)) + READ_ONCE(carry_the(from, Away_flushing, u64)) +
-		    CARRY_ON_THEIR_WAY;
-	u64 slots = carry_the(from, Away_slots, u64);
+	u64 *failed_at = &carry_the(work->from, Away_failed_at, u64);
 
-	return work->keep + (slots > taken ? slots - taken : 0);
+	/* Not what was said here last: one did fail, before all this or just now. */
+	if (READ_ONCE(*failed_at) != work->told_failed_at)
+		work->failed_at = READ_ONCE(*failed_at);
+	work->told_failed_at = ktime_get_ns() / NSEC_PER_MSEC;
+	smp_store_release(failed_at, work->told_failed_at);
 }
 
-/* A limit that was lifted comes down as the file fills up. */
-static void carry_lower_limit(struct carry_work *work)
+/* Takes the brake off, unless a write did fail meanwhile. */
+static void carry_let_leave(struct carry_work *work)
 {
-	u64 *keep = &carry_the(work->from, Away_keep, u64);
-	u64 highest;
-
-	if (work->keep == CARRY_NO_LIMIT)
-		return;
-	highest = carry_highest_limit(work);
-	if (READ_ONCE(*keep) > highest)
-		smp_store_release(keep, highest);
+	cmpxchg(&carry_the(work->from, Away_failed_at, u64), work->told_failed_at, work->failed_at);
 }
 
 /*
  * Waits for the pages on their way to the put-away file to be written and let
- * go of, and for the module's own thread to be back asleep. The limit on
- * memory is lifted meanwhile (carry_lift_limit). On a slow disk that takes a
- * while, and calls wait: a tenth of a second at first, and twice as long each
- * time it is tried again.
+ * go of, and for the module's own thread to be back asleep. No other page
+ * leaves meanwhile (carry_hold_back), so it lasts as long as the disk takes
+ * for those: two batches of 4 MiB at the most. Calls wait; a tenth of a second
+ * at first, and twice as long each time it is tried again.
  */
 static u32 carry_settle_ms = 100;
 
@@ -282,7 +276,7 @@ static int carry_settle(struct carry_work *work)
 			carry_settle_ms = min(2 * carry_settle_ms, 5000);
 			return error;
 		}
-		carry_lower_limit(work);
+		carry_hold_back(work);
 		atomic64_inc(from->variable[CARRY_virtax_away_generation]);
 		wake_up_all(from->variable[CARRY_virtax_away_room_queue]);
 		atomic_set(from->variable[CARRY_virtax_away_flushing], 1);
@@ -301,38 +295,39 @@ static int carry_settle(struct carry_work *work)
 	return 0;
 }
 
-/* What machines may write while the limit is lifted before they are held up again: 64 MiB, and 4 at the least. */
-#define CARRY_SPARE_PAGES (SZ_64M >> PAGE_SHIFT)
+/*
+ * What machines may write while the limit is lifted before they are held up
+ * again. They pay for it after: one that writes faster than the disk waits
+ * until all it was let write is put away. So it is little; it may be given
+ * again when a try fails, up to the most. Under the least it is not worth it.
+ */
+#define CARRY_SPARE_PAGES (SZ_16M >> PAGE_SHIFT)
+#define CARRY_MOST_PAGES (SZ_64M >> PAGE_SHIFT)
 #define CARRY_LEAST_PAGES (SZ_4M >> PAGE_SHIFT)
 
-/* The limit under which this many pages may be held and none is put away: Away.zig's margin comes on top. */
-static u64 carry_limit_for(u64 pages)
-{
-	return pages + pages / 63 + 2048;
-}
-
 /*
- * Lifts the limit on memory for the time a hand-over takes, so that no page
- * starts for the put-away file and no fault waits for room. By as much as is
- * needed and no more: a machine that writes faster than this ends is held up
- * again, and the relief tried again; so it is while what the last relief let
- * in is not put away yet. And never by more than the file has room for.
+ * Lifts the limit on memory for the time a hand-over takes: nothing is put
+ * away meanwhile, and a fault that waits for room under the limit would wait
+ * inside the module. Never by more than the file has room for, or what is held
+ * over the limit could not be put away after.
  */
 static int carry_lift_limit(struct carry_work *work)
 {
 	struct carry_engine *from = work->from;
-	u64 held = carry_the(from, virtax_held, u64), highest;
-	u64 least = carry_limit_for(held + CARRY_LEAST_PAGES), most;
+	u64 leaving = READ_ONCE(carry_the(from, Away_flushing, u64));
+	u64 used = READ_ONCE(carry_the(from, Away_used, u64)) + leaving;
+	u64 slots = carry_the(from, Away_slots, u64);
+	u64 held = carry_the(from, virtax_held, u64) + leaving;
+	u64 highest = work->keep + (slots > used ? slots - used : 0);
 
-	if (work->keep == CARRY_NO_LIMIT || carry_limit_for(held + CARRY_SPARE_PAGES) <= work->keep)
+	if (work->keep == CARRY_NO_LIMIT || held + CARRY_SPARE_PAGES <= work->keep)
 		return 0;
-	highest = carry_highest_limit(work);
-	if (least > highest)
+	if (held + CARRY_LEAST_PAGES > highest)
 		return carry_not(work, -EBUSY, "the machines hold all they may, and the put-away file is full");
-	most = min(carry_limit_for(work->keep + CARRY_SPARE_PAGES), highest);
-	if (least > most)
+	highest = min(highest, work->keep + CARRY_MOST_PAGES);
+	if (held + CARRY_LEAST_PAGES > highest)
 		return carry_not(work, -EAGAIN, "the machines hold more than they may, not put away yet");
-	smp_store_release(&carry_the(from, Away_keep, u64), min(carry_limit_for(held + CARRY_SPARE_PAGES), most));
+	smp_store_release(&carry_the(from, Away_keep, u64), min(held + CARRY_SPARE_PAGES, highest));
 	return 0;
 }
 
@@ -464,6 +459,9 @@ static void carry_change_hands(struct carry_work *work)
 	/* The limit the old module had before it was lifted; the old one, which holds nothing now, has none. */
 	carry_the(to, Away_keep, u64) = work->keep;
 	carry_the(from, Away_keep, u64) = CARRY_NO_LIMIT;
+	/* And what it knew of failed writes. */
+	if (carry_the(to, Away_failed_at, u64) == work->told_failed_at)
+		carry_the(to, Away_failed_at, u64) = work->failed_at;
 	/* A page written as zeros is known by being this very page: the pages change places. */
 	if (!carry_gets_wrong(zero))
 		swap(carry_the(to, virtax_zero, struct page *), carry_the(from, virtax_zero, struct page *));
@@ -645,17 +643,24 @@ out:
  */
 static int carry_pass(struct carry_work *work, u32 fail_at)
 {
+	struct mutex *lock = work->from->variable[CARRY_virtax_mutex];
 	int error, at;
 
 	work->keep = carry_the(work->from, Away_keep, u64);
+	carry_hold_back(work);
+	/* Whoever puts a page away looks at that under this lock: from here on, nobody does. */
+	mutex_lock(lock);
+	mutex_unlock(lock);
 	for (at = 0; at < ARRAY_SIZE(carry_patience_us); at++) {
 		error = carry_pass_once(work, fail_at, carry_patience_us[at]);
 		if (!error || !work->in_the_way)
 			break;
 		usleep_range(200, 1000);
 	}
-	if (error)
+	if (error) {
 		smp_store_release(&carry_the(work->from, Away_keep, u64), work->keep);
+		carry_let_leave(work);
+	}
 	carry_kick(error ? work->from : work->to);
 	return error;
 }

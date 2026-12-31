@@ -159,7 +159,7 @@ It never came on x86-64.
 
 Every figure is in [`results/`](results), and
 [the workflow](.github/workflows/judge.yml) makes them again on a fork, for free.
-The authors' own test suite passes with 388 reliefs under it:
+The authors' own test suite passes with 381 reliefs under it:
 [results/official-suite.md](results/official-suite.md).
 
 ## How it works
@@ -197,7 +197,7 @@ and `vx` for the machines the measures run on.
 | nobody is left in the old code | [`tests/blocked.py`](tests/blocked.py): a fault and a call stopped *inside* the old module with the authors' own test hooks; the relief must be refused, then succeed. Again with the kernel's function_graph tracer on, which hides return addresses |
 | a busy server does not stop it | [`tests/busy.sh`](tests/busy.sh): a task that never gives its processor up, in a program, in the kernel, in a guest |
 | each step can be undone | [`tests/refusals.sh`](tests/refusals.sh), and [`tests/real_refusal.sh`](tests/real_refusal.sh), where 0.1.28 really refuses a state 0.1.27 accepts |
-| the memory limit holds | [`tests/limit.py`](tests/limit.py): reliefs while a program writes far more than the limit, as fast as it can; and [`tests/slow_disk.sh`](tests/slow_disk.sh), as the put-away file fills up on a disk slowed on purpose |
+| the memory limit holds | [`tests/limit.py`](tests/limit.py): reliefs while a program writes far more than the limit, as fast as it can; and [`tests/slow_disk.sh`](tests/slow_disk.sh), the same on a disk slowed on purpose, and as the put-away file fills up |
 | it can be killed | [`tests/killed.sh`](tests/killed.sh): `kill -9` at a random moment, then `releve recover` |
 | the new module is as good as new | [`tests/official_suite.sh`](tests/official_suite.sh): the authors' own suite, with reliefs under it all along |
 | nothing old is used after | [`tests/on_debug_kernel.sh`](tests/on_debug_kernel.sh): the same on a KASAN kernel |
@@ -215,9 +215,10 @@ and `vx` for the machines the measures run on.
   calls can make last tens of seconds. Machines run on meanwhile.
 - A machine stuck in a fault (the put-away file is full, and it waits for room)
   makes the relief refused, not forced.
-- With a put-away limit, machines may hold up to 64 MiB more than it for the half
-  millisecond the worker's calls wait. When the put-away file has no room for
-  that, the relief is refused.
+- With a put-away limit, machines may hold 16 MiB more than it (64 at the most)
+  while the worker's calls wait, and one that writes faster than the disk is held
+  up a little longer after. When the put-away file has no room for that, the
+  relief is refused.
 - `/sys/module/virtax_host` is missing for a few milliseconds while the name
   changes hands. `/dev/virtax-*` never is.
 - It is a hackathon project that writes into the internals of a running kernel.

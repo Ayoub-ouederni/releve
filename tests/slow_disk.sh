@@ -1,7 +1,9 @@
 #!/bin/bash
-# limit.py's case of a put-away file that fills up while a relief waits for the
-# pages on their way to it, with that file on a disk whose writes take MS more
-# milliseconds (the kernel's dm-delay, over a file in /var/tmp). As root.
+# limit.py's two cases where the disk's speed matters, with the put-away file on
+# one whose writes take MS more milliseconds (the kernel's dm-delay, over a file
+# in /var/tmp): reliefs while memory pours into the file, and as it fills up. A
+# relief must wait for the pages on their way to the disk, and for no others.
+# As root.
 #   usage: slow_disk.sh MS A.ko B.ko
 cd "$(dirname "$0")/.." || exit 1
 modprobe dm-delay || { echo "this takes the kernel's dm-delay"; exit 1; }
@@ -13,8 +15,8 @@ undo() {
 	rm -rf --one-file-system "$at"
 }
 trap undo EXIT
-truncate -s 1G "$at/image" && mkdir "$at/disk" && loop=$(losetup -f --show "$at/image") && mkfs.ext4 -q -F "$loop" &&
+truncate -s 1200M "$at/image" && mkdir "$at/disk" && loop=$(losetup -f --show "$at/image") && mkfs.ext4 -q -F "$loop" &&
 	dmsetup create "$name" --table "0 $(blockdev --getsz "$loop") delay $loop 0 0 $loop 0 $1" &&
 	mount "/dev/mapper/$name" "$at/disk" || exit 1
 echo "writes take $1 ms more:"
-python3 tests/limit.py "$at/disk" "$2" "$3" filling
+python3 tests/limit.py "$at/disk" "$2" "$3" slow
