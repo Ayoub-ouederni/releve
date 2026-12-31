@@ -62,6 +62,7 @@ def vx_json(*words, wait=60):
 class Machines:
     def __init__(self, say):
         self.say, self.ids, self.made = say, [], {"machine": [], "point": [], "disk": [], "network": []}
+        self.unanswered = 0
 
     def start(self, count, memory):
         self.network = self.keep("network", vx_json("network", "create", "--name", NAME)["id"])
@@ -102,12 +103,18 @@ class Machines:
         return self.keep("machine", self.create(disk, "--point", point or self.point, name=name))
 
     def witness(self, machine):
-        for _ in range(20):
+        """Reads its witness's file. On a host with more to do than it can, that takes more than one go."""
+        until, wrong = time.monotonic() + 30, None
+        while time.monotonic() < until:
             try:
                 return told.read(vx("machine", "fs", "read", machine, "/told", data=True))
-            except ValueError:
-                time.sleep(0.2)
-        raise Failed(f"{machine} has no witness")
+            except ValueError as error:
+                wrong = error
+            except (Failed, subprocess.TimeoutExpired) as error:
+                self.unanswered += 1
+                wrong = error
+            time.sleep(0.2)
+        raise Failed(f"the witness in {machine}: {wrong}")
 
     def witnesses(self):
         with concurrent.futures.ThreadPoolExecutor(8) as many:
@@ -264,7 +271,7 @@ def judge(count, swaps, modules, memory, seed, out, say=lambda text: print(text,
         raise Failed("the witness does not compile: it takes gcc and libc's static library")
     taints, free = wrong_taints(), available_mib()
     chance = random.Random(seed)
-    machines = None
+    machines = life = None
     result = {"when": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"), "host": host(),
               "asked": {"machines": count, "swaps": swaps, "memory": memory, "seed": seed}, "began": began}
     try:
@@ -307,6 +314,8 @@ def judge(count, swaps, modules, memory, seed, out, say=lambda text: print(text,
         if done and began["loaded"]["build_id"] in modules.values() and now != began["loaded"]["build_id"]:
             swap(next(path for path, build in modules.items() if build == began["loaded"]["build_id"]))
     finally:
+        if life and life.is_alive():
+            life.end([])
         if machines:
             say("taking the machines away")
             machines.clear()
@@ -325,7 +334,7 @@ def judge(count, swaps, modules, memory, seed, out, say=lambda text: print(text,
         "gate_us": {"shut": [round(us, 2) for us in shut], "longest_wait": [round(us, 1) for us in faults],
                     "accesses_that_waited": sum(one["gates"]["faults_waited"] for one in done)},
         "calls_gate_ms": [round(ms, 2) for ms in calls],
-        "settled_first": settled, "with": spell(looks["with"]), "without": spell(looks["without"]), "life": lived,
+        "settled_first": settled, "reads_tried_again": machines.unanswered, "with": spell(looks["with"]), "without": spell(looks["without"]), "life": lived,
         "memory_mib": {"held_for_machines": holding["in_memory"] >> 20, "free_before": free,
                        "free_with_machines": with_machines, "free_after_swaps": after},
         "kernel_wrong": sorted(wrong_taints() - taints), "ended": status()})

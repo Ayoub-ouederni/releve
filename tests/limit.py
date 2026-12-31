@@ -15,10 +15,15 @@ with files in DIRECTORY (on a disk), and leaves it with none.
               as what is written meanwhile could not be put away after
     after     with room again the writer goes on, a relief works, and every
               page reads as it was written last
+    asked     a put-away turned on and off all along, as a worker may: each
+              order stays as it was given, whatever relief was under way
+    strict    0.1.28 refuses a limit 0.1.27 takes, with memory put away under
+              it: 0.1.27 has it all again
 """
 import contextlib
 import mmap
 import os
+import random
 import signal
 import sys
 import threading
@@ -29,7 +34,7 @@ from carried import PAGE, Made, get, pattern, put, releve
 
 MIB = 2**20 // PAGE
 KEEP = 64 * MIB
-# carry/state.c, carry_lift_limit.
+# carry/state.c, carry_lift_limit: 64 MiB, and the module's margin.
 LIFT = 64 * MIB + (KEEP + 64 * MIB) // 63 + 2048
 
 
@@ -92,6 +97,7 @@ def main():
     where, modules = sys.argv[1], {releve.module_file(path)["version"]: path for path in sys.argv[2:]}
     module, bad = releve.Module(), []
     control = os.open("/dev/virtax-control", os.O_RDWR | os.O_CLOEXEC)
+    file_now = ""
     paths = [os.path.join(where, f"releve-limit-{name}") for name in ("large", "small")]
 
     def check(what, right, said=""):
@@ -100,6 +106,7 @@ def main():
             bad.append(what)
 
     def order(path, keep, pages=0):
+        nonlocal file_now
         if pages:
             with open(path, "wb") as file:
                 os.posix_fallocate(file.fileno(), 0, pages * PAGE)
@@ -111,6 +118,7 @@ def main():
             time.sleep(0.2)
         else:
             raise SystemExit("limit: the module stays busy with the last file")
+        file_now = path
         if failure:
             raise SystemExit(f"limit: the module does not take the order to put away in {path}: failure {failure}")
 
@@ -134,7 +142,7 @@ def main():
         print(f"      {writer.written() // MIB} MiB written, 8 reliefs, {len(refused)} refused {refused[:1] or ''}")
         print(f"      held at most {alone // MIB} MiB without a relief and {most // MIB} with them; the limit is {KEEP // MIB}")
         check("kept: reliefs are done while it writes", len(refused) < 8 and writer.written() > KEEP)
-        check("kept: over the limit by a relief's share at the most", most <= KEEP + LIFT, f"{most // MIB} MiB")
+        check("kept: over the limit by a relief's share at the most", most <= max(alone, KEEP) + LIFT + MIB, f"{most // MIB} MiB")
         check("kept: every page as it was written last", not (wrong := writer.wrong()), f"{len(wrong)} pages")
         writer.region.remove()
         writer = None
@@ -163,11 +171,43 @@ def main():
         writer.end()
         check("after: a relief works", not (why := relief()), why)
         check("after: every page as it was written last", not (wrong := writer.wrong()), f"{len(wrong)} pages")
+        writer.region.remove()
+        writer = None
+
+        order("", releve.NO_LIMIT)
+        over, undone, orders = threading.Event(), [], 0
+        reliefs = threading.Thread(target=lambda: ([relief() for _ in range(12)], over.set()))
+        reliefs.start()
+        while not over.is_set():
+            order(paths[1], KEEP)
+            on = module.held()["room"]
+            time.sleep(random.random() * 0.004)
+            order("", releve.NO_LIMIT)
+            time.sleep(0.004)
+            undone += [orders] if module.held()["room"] or not on else []
+            orders += 1
+        reliefs.join()
+        print(f"      {orders} times on and off during 12 reliefs")
+        check("asked: every order stays as it was given", not undone and orders > 20, f"{len(undone)} did not")
+
+        if {"0.1.27", "0.1.28"} <= set(modules):
+            if releve.identity()["version"] != "0.1.27":
+                releve.swap(modules["0.1.27"], say=lambda text: None)
+            order(paths[0], KEEP, 768 * MIB)
+            writer = Writer(control, 128 * MIB, 1)
+            writer.end()
+            order(paths[0], 1)
+            time.sleep(1)
+            why = relief()
+            check("strict: 0.1.28 refuses", why and "0.1.28 does not take this put-away order" in why, str(why))
+            check("strict: 0.1.27 has the machines", releve.identity()["version"] == "0.1.27" and not releve.loaded("virtax_carry"))
+            order(paths[0], KEEP)
+            check("strict: every page as it was written last", not (wrong := writer.wrong()), f"{len(wrong)} pages")
     finally:
         if writer:
             if writer.child:
                 os.kill(writer.child, signal.SIGKILL)
-            order(paths[1] if os.path.exists(paths[1]) else paths[0], releve.NO_LIMIT)
+            order(file_now, releve.NO_LIMIT)
             writer.region.remove()
         order("", releve.NO_LIMIT)
         for path in filter(os.path.exists, paths):

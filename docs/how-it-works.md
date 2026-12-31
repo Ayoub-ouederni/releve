@@ -22,9 +22,9 @@ of any of this. All the work is done by a second module, the relay
  rename   └──► relay ──► 0.1.27 (now virtax_host_old)       unrename
  load     └──► relay ──► 0.1.27      0.1.28 (virtax_host)   rmmod
  hand over└──► relay ──────────────► 0.1.28                 hand back
- probation      the new module is asked, by its own ABI,
-                what it holds, and given the put-away order
-                again: it may still refuse
+ probation      the new module is given the put-away order again,
+                by its own ABI, before the worker's calls go on,
+                and then asked what it holds: it may still refuse
  names          /dev nodes and device names change places   the same, back
  leave    └────────────────────────► 0.1.28
  unload         0.1.27 and the relay are gone
@@ -155,7 +155,9 @@ changed, an operation the relay does not stand for.
 The last one happens for real. 0.1.27 accepts a put-away limit of a single page,
 with which no machine can go on (upstream #3071), and 0.1.28 rightly refuses it.
 A host in that state cannot be handed to 0.1.28. The new module says so once it
-already has the machines, and they go back.
+already has the machines, and they go back before the worker's calls go on. (The
+tool used to ask after, and could then turn a put-away on again that the worker
+had just turned off. The authors' own suite showed it.)
 [`tests/real_refusal.sh`](../tests/real_refusal.sh) does exactly that.
 
 ## Where it could still be wrong

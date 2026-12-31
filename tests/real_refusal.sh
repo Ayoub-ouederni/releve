@@ -10,6 +10,6 @@ tests/order.py "$3" 1p >/dev/null
 out=$(./releve swap "$2" 2>&1); echo "$out" | sed 's/^/      /'
 still=$(cat /sys/module/virtax_host/version)
 tests/order.py "$3" "$4"
-if [ "$still" = 0.1.27 ] && grep -q "does not take this put-away order (failure 12)" <<<"$out" && ! lsmod | grep -q "virtax_carry\|virtax_host_old"; then
+if [ "$still" = 0.1.27 ] && grep -q "does not take this put-away order (failure 12," <<<"$out" && ! lsmod | grep -q "virtax_carry\|virtax_host_old"; then
 	echo "ok    the new module refused the state and 0.1.27 has the machines again"
 else echo "WRONG the module is $still"; exit 1; fi

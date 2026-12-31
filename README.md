@@ -99,8 +99,8 @@ A small module, the relay, stands for half a second between the machines and
 4. **Hand over.** Worker calls wait for about half a millisecond, machines run on.
    Then faults wait for a few microseconds, while lists, counts and one pointer
    move. Structures of another shape were written beforehand.
-5. **Probation.** The new module is asked what it holds, by its own ABI. If it
-   refuses, everything goes back.
+5. **Probation.** The new module is given its orders again and asked what it
+   holds, by its own ABI. If it refuses, everything goes back.
 6. **Leave.** Pointers lead straight to the new module, the proof is made again,
    and the old module and the relay are unloaded.
 

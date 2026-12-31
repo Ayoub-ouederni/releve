@@ -13,11 +13,13 @@
  */
 #include <linux/delay.h>
 #include <linux/fs.h>
+#include <linux/ioctl.h>
 #include <linux/ktime.h>
 #include <linux/mount.h>
 #include <linux/mutex.h>
 #include <linux/sizes.h>
 #include <linux/slab.h>
+#include <linux/uaccess.h>
 #include <linux/xarray.h>
 
 #include "carry.h"
@@ -510,66 +512,126 @@ static bool carry_close_calls(struct carry_work *work, u32 most_ms)
 	}
 }
 
+/* virtax_host's put_away call (c/abi.h), by which a worker orders where memory over a limit goes. */
+struct carry_order {
+	char into[PATH_MAX];
+	u64 keep, keeping, room;
+	u32 failure, reserved;
+};
+#define CARRY_PUT_AWAY _IOWR('x', 11, struct carry_order)
+
 /*
- * Hands everything over from the module behind to another that holds
- * nothing. Whatever stops it before the last step leaves the machines with
- * the module they had, as they were. `fail_at` stops it on purpose, for the
- * tests: at each step in turn, 1 to 6.
+ * Gives the new module the put-away order it goes on with, as a worker would.
+ * It changes nothing when the module takes it. A release may be stricter than
+ * the one before, and then says so here, before the worker gets to it. `order`
+ * is memory of the program that asked for all this: a call reads its argument
+ * from there.
  */
-int carry_hand_over(struct carry_engine *from, struct carry_engine *to, u32 calls_ms, u32 fail_at,
-		    struct carry_handover *told, char *why, int room)
+static int carry_ask(struct carry_work *work, struct carry_order __user *order)
 {
-	struct carry_work work = { .from = from, .to = to, .told = told, .why = why, .room = room };
+	struct carry_engine *to = work->to;
+	struct carry_order *said;
+	long answer;
+
+	if (!*(char *)to->variable[CARRY_Away_path] && work->keep == CARRY_NO_LIMIT)
+		return 0;
+	said = kvzalloc(sizeof(*said), GFP_KERNEL);
+	if (!said)
+		return carry_not(work, -ENOMEM, "no memory for the put-away order");
+	strscpy(said->into, to->variable[CARRY_Away_path], sizeof(said->into));
+	said->keep = work->keep == CARRY_NO_LIMIT ? CARRY_NO_LIMIT : work->keep << PAGE_SHIFT;
+	answer = copy_to_user(order, said, sizeof(*said)) ? -EFAULT :
+		 to->files[CARRY_CONTROL]->unlocked_ioctl(NULL, CARRY_PUT_AWAY, (unsigned long)order);
+	if (!answer && get_user(said->failure, &order->failure))
+		answer = -EFAULT;
+	if (answer || said->failure)
+		answer = carry_not(work, -EPROTO, "%s does not take this put-away order (failure %u, %ld): a keep of %llu pages",
+				   to->module->version, said->failure, answer, work->keep);
+	kvfree(said);
+	return answer;
+}
+
+/* From one module to the other, with the calls' gate closed. `fail_at` stops it on purpose, at each step in turn. */
+static int carry_pass(struct carry_work *work, u32 fail_at)
+{
+	struct carry_engine *from = work->from, *to = work->to;
 	struct mutex *from_lock = from->variable[CARRY_virtax_mutex], *to_lock = to->variable[CARRY_virtax_mutex];
+	struct carry_handover *told = work->told;
 	bool done = false;
 	int error;
 
-	memset(told, 0, sizeof(*told));
-	strscpy(told->path, from->variable[CARRY_Away_path], sizeof(told->path));
-	if (!carry_holds_nothing(to))
-		return carry_not(&work, -EBUSY, "the module to take over holds something");
-	if (!carry_close_calls(&work, calls_ms))
-		return carry_not(&work, -EAGAIN, "a call to the module has not ended within %u ms", calls_ms);
-	error = carry_lift_limit(&work);
+	error = carry_lift_limit(work);
 	if (!error)
-		error = fail_at == 1 ? carry_not(&work, -EIO, "stopped on purpose at step 1") : carry_settle(&work);
+		error = fail_at == 1 ? carry_not(work, -EIO, "stopped on purpose at step 1") : carry_settle(work);
 	if (error)
-		goto open;
+		goto out;
 
 	mutex_lock(from_lock);
 	mutex_lock_nested(to_lock, SINGLE_DEPTH_NESTING);
-	error = fail_at == 2 ? carry_not(&work, -EIO, "stopped on purpose at step 2") : carry_sound(&work);
+	error = fail_at == 2 ? carry_not(work, -EIO, "stopped on purpose at step 2") : carry_sound(work);
 	if (!error)
-		error = fail_at == 3 ? carry_not(&work, -EIO, "stopped on purpose at step 3") : carry_build(&work);
+		error = fail_at == 3 ? carry_not(work, -EIO, "stopped on purpose at step 3") : carry_build(work);
 	if (error)
 		goto unlock;
-	if (fail_at == 4 || !carry_close_faults(&work)) {
-		error = carry_not(&work, -EAGAIN, fail_at == 4 ? "stopped on purpose at step 4" :
-								 "a machine's touch of its memory does not end");
+	if (fail_at == 4 || !carry_close_faults(work)) {
+		error = carry_not(work, -EAGAIN, fail_at == 4 ? "stopped on purpose at step 4" :
+								"a machine's touch of its memory does not end");
 		goto unlock;
 	}
 	if (fail_at == 5 || !carry_all_zero(from, carry_empty_sizes)) {
 		told->faults_shut_ns = carry_open(&carry_faults);
-		error = carry_not(&work, -EAGAIN, fail_at == 5 ? "stopped on purpose at step 5" :
-								 "the module is not still");
+		error = carry_not(work, -EAGAIN, fail_at == 5 ? "stopped on purpose at step 5" :
+								"the module is not still");
 		goto unlock;
 	}
 	told->pages_held = carry_the(from, virtax_held, u64);
 	told->pages_away = carry_the(from, Away_used, u64);
-	told->keep = work.keep;
-	carry_change_hands(&work);
+	carry_change_hands(work);
 	told->faults_shut_ns = carry_open(&carry_faults);
 	done = true;
 unlock:
 	mutex_unlock(to_lock);
 	mutex_unlock(from_lock);
-open:
+out:
 	if (!done)
-		smp_store_release(&carry_the(from, Away_keep, u64), work.keep);
+		smp_store_release(&carry_the(from, Away_keep, u64), work->keep);
 	carry_kick(done ? to : from);
-	told->calls_shut_us = carry_open(&carry_calls) / NSEC_PER_USEC;
 	if (done)
-		carry_change_mount(&work);
-	carry_let_go(&work, done);
+		carry_change_mount(work);
+	carry_let_go(work, done);
+	return error;
+}
+
+/*
+ * Hands everything over from the module behind to another that holds nothing.
+ * Whatever stops it leaves the machines with the module they had, as they
+ * were, but for one case that is said (`stuck`): the new module refused the
+ * put-away order, and the way back was barred as well.
+ */
+int carry_hand_over(struct carry_engine *from, struct carry_engine *to, u32 calls_ms, u32 fail_at,
+		    void __user *order, struct carry_handover *told, char *why, int room)
+{
+	struct carry_work work = { .from = from, .to = to, .told = told, .why = why, .room = room };
+	int error, again;
+
+	memset(told, 0, sizeof(*told));
+	if (!carry_holds_nothing(to))
+		return carry_not(&work, -EBUSY, "the module to take over holds something");
+	if (!carry_close_calls(&work, calls_ms))
+		return carry_not(&work, -EAGAIN, "a call to the module has not ended within %u ms", calls_ms);
+	error = carry_pass(&work, fail_at);
+	if (!error && order && carry_ask(&work, order)) {
+		error = -EPROTO;
+		told->stuck = true;
+		for (again = 0; again < 10 && told->stuck; again++) {
+			struct carry_handover unsaid = {};
+			char unheard[64];
+			struct carry_work back = { .from = to, .to = from, .told = &unsaid,
+						   .why = unheard, .room = sizeof(unheard) };
+
+			told->stuck = carry_pass(&back, 0) != 0;
+		}
+	}
+	told->calls_shut_us = carry_open(&carry_calls) / NSEC_PER_USEC;
 	return error;
 }

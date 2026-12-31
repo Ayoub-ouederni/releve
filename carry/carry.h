@@ -186,14 +186,13 @@ struct carry_handover {
 	u64 calls_shut_us, faults_shut_ns, settle_us, build_us;
 	u64 bitmap_bytes, pages_held, pages_away;
 	u32 calls_tries, faults_tries;
-	/* The put-away order the new module goes on with: the limit in pages, and the file. */
-	u64 keep;
-	char path[256];
+	/* The new module has the machines although it refused the put-away order. */
+	bool stuck;
 };
 
 const struct carry_shape *carry_shape_of(const char *version);
 u32 carry_layers_now(const struct carry_engine *engine);
 int carry_hand_over(struct carry_engine *from, struct carry_engine *to, u32 calls_ms, u32 fail_at,
-		    struct carry_handover *told, char *why, int room);
+		    void __user *order, struct carry_handover *told, char *why, int room);
 
 #endif

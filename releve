@@ -244,16 +244,23 @@ def swap(path, say=print, calls_ms=2000, tries=30, patience=60, fail_at=0,
         say(f"{new['version']} is loaded as {OFFICIAL}, from {new['path']}")
 
         since = time.monotonic()
+        back = "the old module has the machines again", lambda: carry.do(f"hand-back {max(calls_ms, 10000)}")
+        # Before the worker gets to it, the new module is asked to take the put-away order it goes on
+        # with, by its own call, which reads its argument from this program's memory.
+        order = ctypes.create_string_buffer(PUT_AWAY.size)
         for left in reversed(range(tries)):
             try:
-                told = carry.do(f"hand-over {calls_ms} {fail_at}")
+                told = carry.do(f"hand-over {calls_ms} {fail_at} {ctypes.addressof(order)}")
                 break
             except Refused as refused:
+                if carry.tell()["state"] == "handed":
+                    undo.then(*back)
+                    raise
                 if fail_at or not left or refused.__cause__.errno != errno.EAGAIN:
                     raise
                 say(f"not yet: {refused}")
                 time.sleep(0.2)
-        undo.then("the old module has the machines again", lambda: carry.do(f"hand-back {max(calls_ms, 10000)}"))
+        undo.then(*back)
         lap("hand_over_ms", since)
         done = told["handover"]
         say(f"{done['memories']} memories, {done['regions']} regions, {done['layers']} layers handed over"
@@ -265,11 +272,6 @@ def swap(path, say=print, calls_ms=2000, tries=30, patience=60, fail_at=0,
         try:
             if not any(says_what_it_holds(module, carry) for _ in range(3)):
                 raise Refused("the new module says it holds nothing")
-            if done["path"] or done["keep"] != NO_LIMIT:
-                failure = module.order_put_away(done["path"], done["keep"])
-                if failure:
-                    raise Refused(f"{new['version']} does not take this put-away order (failure {failure}): "
-                                  f"a keep of {done['keep']} pages")
         finally:
             module.close()
 
