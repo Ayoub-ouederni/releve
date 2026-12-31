@@ -31,7 +31,9 @@ jobs:
           curl -fsSL https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-$LINUX.tar.xz | tar -xJ --strip-components=1
           export PATH=$HOME/vng/bin:$PATH
           vng --kconfig --config $GITHUB_WORKSPACE/tests/debug.config
-          grep -E '^CONFIG_(KASAN|KALLSYMS_ALL|DEBUG_KMEMLEAK|DEBUG_ATOMIC_SLEEP|MODULE_UNLOAD|TASKS_RCU|PREEMPT)' .config
+          grep -E '^CONFIG_(MAPPING_DIRTY_HELPERS|KASAN|KALLSYMS_ALL|DEBUG_KMEMLEAK|DEBUG_ATOMIC_SLEEP|MODULE_UNLOAD|TASKS_RCU|PREEMPT)' .config
+          # virtax_host needs this one, which only a driver's choice turns on.
+          grep -q '^CONFIG_MAPPING_DIRTY_HELPERS=y' .config
           make -j$(nproc) bzImage modules_prepare 2>&1 | tail -3
           cp vmlinux.symvers Module.symvers
           rm -f vmlinux.o .tmp_vmlinux*
