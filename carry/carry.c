@@ -1,0 +1,349 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * The steps of a relief, one command each, written to /dev/virtax-carry by
+ * the `releve` tool; reading it tells where the relief is. Each step either
+ * is done whole or leaves things as they were, and has one that undoes it.
+ */
+#include <linux/delay.h>
+#include <linux/file.h>
+#include <linux/init.h>
+#include <linux/ktime.h>
+#include <linux/mutex.h>
+#include <linux/slab.h>
+#include <linux/string.h>
+#include <linux/uaccess.h>
+
+#include "carry.h"
+
+enum carry_state {
+	CARRY_ALONE, /* loaded, and before nothing */
+	CARRY_BEFORE, /* stands before the module that was there */
+	CARRY_RENAMED, /* and that module has given its name up */
+};
+
+static const char *const carry_states[] = { "alone", "before", "renamed" };
+
+static DEFINE_MUTEX(carry_steps);
+static enum carry_state carry_state;
+static struct carry_engine carry_old, carry_new;
+static struct carry_moved carry_moved;
+static struct carry_proof carry_proof, carry_proof_front;
+static u64 carry_shut_worst, carry_shut_refused;
+static char carry_trouble[200];
+static atomic_t carry_opened = ATOMIC_INIT(0);
+
+static __printf(2, 3) int carry_refuse(int error, const char *format, ...)
+{
+	va_list arguments;
+
+	va_start(arguments, format);
+	vscnprintf(carry_trouble, sizeof(carry_trouble), format, arguments);
+	va_end(arguments);
+	pr_err("virtax_carry: %s (%d)\n", carry_trouble, error);
+	return error;
+}
+
+static void carry_hooks_of(struct carry_hooks *hooks, const struct carry_engine *engine)
+{
+	int at;
+
+	hooks->module = engine->module;
+	hooks->mapping = engine->mapping;
+	for (at = 0; at < CARRY_DEVICES; at++)
+		hooks->files[at] = engine->files[at];
+}
+
+static void carry_hooks_front(struct carry_hooks *hooks)
+{
+	int at;
+
+	hooks->module = THIS_MODULE;
+	hooks->mapping = &carry_mapping;
+	for (at = 0; at < CARRY_DEVICES; at++)
+		hooks->files[at] = &carry_files[at];
+}
+
+/* What new opens of the engine's devices are given: the front's operations, or its own. */
+static void carry_face(struct carry_engine *engine, bool front)
+{
+	int at;
+
+	for (at = 0; at < CARRY_DEVICES; at++)
+		smp_store_release(&engine->device[at]->fops, front ? &carry_files[at] : engine->files[at]);
+}
+
+static const struct task_struct *carry_away_thread(const struct carry_engine *engine)
+{
+	struct task_struct **thread = (void *)carry_symbol(engine->module, "virtax_away_thread");
+
+	return thread ? READ_ONCE(*thread) : NULL;
+}
+
+/*
+ * Leads every hook to the module behind, directly, and proves that nobody is
+ * in the front any more. The front keeps one reference on itself until then,
+ * and has one more for the file this command came by.
+ */
+static int carry_step_back(void)
+{
+	struct carry_hooks front, behind;
+	struct carry_moved moved = {};
+	int error;
+
+	carry_hooks_front(&front);
+	carry_hooks_of(&behind, carry_behind);
+	carry_face(carry_behind, false);
+	error = carry_move_hooks(&front, &behind, 2, &moved);
+	if (error)
+		return carry_refuse(error, "%d files still go by the front", module_refcount(THIS_MODULE) - 2);
+	error = carry_prove_empty(THIS_MODULE, false, NULL, 10000, &carry_proof_front);
+	if (error)
+		return carry_refuse(error, "%s is still in the front", carry_proof_front.who);
+	return 0;
+}
+
+static int carry_adopt(int descriptor)
+{
+	struct carry_hooks front, behind;
+	struct module *module;
+	struct file *file;
+	int error;
+
+	if (carry_state != CARRY_ALONE)
+		return carry_refuse(-EBUSY, "already before a module");
+	file = fget(descriptor);
+	if (!file)
+		return -EBADF;
+	module = file->f_op->owner;
+	if (!module || strcmp(module->name, CARRY_OFFICIAL)) {
+		fput(file);
+		return carry_refuse(-EINVAL, "the file given is not " CARRY_OFFICIAL "'s");
+	}
+	__module_get(module);
+	fput(file);
+	error = carry_engine_read(&carry_old, module);
+	if (error) {
+		module_put(module);
+		return carry_refuse(error, CARRY_OFFICIAL " is not one this can stand before");
+	}
+	carry_behind = &carry_old;
+	__module_get(THIS_MODULE);
+	carry_hooks_front(&front);
+	carry_hooks_of(&behind, &carry_old);
+	memset(&carry_moved, 0, sizeof(carry_moved));
+	carry_face(&carry_old, true);
+	/* The one reference left is the one just taken, that keeps it loaded. */
+	error = carry_move_hooks(&behind, &front, 1, &carry_moved);
+	if (error)
+		carry_refuse(error, "%d of its files cannot be found", module_refcount(module) - 1);
+	if (!error) {
+		error = carry_prove_empty(module, true, carry_away_thread(&carry_old), 10000, &carry_proof);
+		if (error)
+			carry_refuse(error, "%s stays in it by no gate", carry_proof.who);
+	}
+	/* A call that went straight in may have left a hook behind it. */
+	if (!error)
+		error = carry_move_hooks(&behind, &front, 1, &carry_moved);
+	if (!error) {
+		carry_state = CARRY_BEFORE;
+		return 0;
+	}
+	if (carry_step_back() == 0) {
+		module_put(module);
+		module_put(THIS_MODULE);
+	}
+	return error;
+}
+
+static int carry_give_name_up(void)
+{
+	int error;
+
+	if (carry_state != CARRY_BEFORE)
+		return carry_refuse(-EINVAL, "nothing to rename");
+	error = carry_rename_module(carry_old.module, CARRY_RETIRED);
+	if (error)
+		return carry_refuse(error, "the module keeps its name");
+	WRITE_ONCE(carry_expecting, true);
+	carry_state = CARRY_RENAMED;
+	return 0;
+}
+
+static int carry_take_name_back(void)
+{
+	int error;
+
+	if (carry_state != CARRY_RENAMED || carry_next)
+		return carry_refuse(-EINVAL, "the name is not free");
+	WRITE_ONCE(carry_expecting, false);
+	error = carry_rename_module(carry_old.module, CARRY_OFFICIAL);
+	if (error)
+		return carry_refuse(error, "the module does not get its name back");
+	carry_state = CARRY_BEFORE;
+	return 0;
+}
+
+static int carry_depart(void)
+{
+	int error;
+
+	if (carry_state != CARRY_BEFORE)
+		return carry_refuse(-EINVAL, "not a time to leave");
+	error = carry_step_back();
+	if (error)
+		return error;
+	carry_state = CARRY_ALONE;
+	carry_behind = NULL;
+	module_put(carry_old.module);
+	module_put(THIS_MODULE);
+	return 0;
+}
+
+/* Only measures: closes and opens both gates, as a relief does, and changes nothing. */
+static int carry_try_gates(int times)
+{
+	u64 closed;
+
+	if (carry_state == CARRY_ALONE)
+		return -EINVAL;
+	carry_shut_worst = carry_shut_refused = 0;
+	for (; times > 0; times--) {
+		if (!carry_close(&carry_calls, 1000000)) {
+			carry_shut_refused++;
+			continue;
+		}
+		if (carry_close(&carry_faults, 2000)) {
+			closed = carry_open(&carry_faults);
+			carry_shut_worst = max(carry_shut_worst, closed);
+		} else {
+			carry_shut_refused++;
+		}
+		carry_open(&carry_calls);
+		usleep_range(500, 1000);
+	}
+	return 0;
+}
+
+static int carry_command(char *command)
+{
+	int number;
+
+	carry_trouble[0] = 0;
+	if (sscanf(command, "adopt %d", &number) == 1)
+		return carry_adopt(number);
+	if (sscanf(command, "try-gates %d", &number) == 1)
+		return carry_try_gates(number);
+	if (!strcmp(command, "rename"))
+		return carry_give_name_up();
+	if (!strcmp(command, "unrename"))
+		return carry_take_name_back();
+	if (!strcmp(command, "leave"))
+		return carry_depart();
+	return -EINVAL;
+}
+
+static ssize_t carry_write(struct file *file, const char __user *from, size_t count, loff_t *position)
+{
+	char command[64];
+	int error;
+
+	if (count >= sizeof(command))
+		return -EINVAL;
+	if (copy_from_user(command, from, count))
+		return -EFAULT;
+	command[count] = 0;
+	mutex_lock(&carry_steps);
+	error = carry_command(strim(command));
+	mutex_unlock(&carry_steps);
+	return error ? error : count;
+}
+
+static int carry_tell_proof(char *to, int room, const char *name, const struct carry_proof *proof)
+{
+	return scnprintf(to, room,
+			 "\"%s\": {\"tasks\": %u, \"suspects\": %u, \"left\": %u, \"looks\": %u, \"grace_us\": %llu, \"look_us\": %llu},\n",
+			 name, proof->tasks, proof->suspects, proof->left, proof->looks, proof->grace_us, proof->look_us);
+}
+
+static ssize_t carry_read(struct file *file, char __user *to, size_t count, loff_t *position)
+{
+	const int room = PAGE_SIZE;
+	char *text = kmalloc(room, GFP_KERNEL);
+	ssize_t answer;
+	int at = 0;
+
+	if (!text)
+		return -ENOMEM;
+	mutex_lock(&carry_steps);
+	at += scnprintf(text + at, room - at, "{\"state\": \"%s\", \"next\": %s, \"trouble\": \"%s\",\n",
+			carry_states[carry_state], carry_next ? "true" : "false", carry_trouble);
+	at += scnprintf(text + at, room - at,
+			"\"moved\": {\"files\": %u, \"mappings\": %u, \"programs\": %u, \"rounds\": %u},\n",
+			carry_moved.files, carry_moved.mappings, carry_moved.programs, carry_moved.rounds);
+	at += carry_tell_proof(text + at, room - at, "proof", &carry_proof);
+	at += carry_tell_proof(text + at, room - at, "proof_front", &carry_proof_front);
+	at += scnprintf(text + at, room - at,
+			"\"gates\": {\"shut_worst_ns\": %llu, \"refused\": %llu, \"faults_waited\": %lld, \"fault_longest_ns\": %lld, \"calls_waited\": %lld, \"call_longest_ns\": %lld}}\n",
+			carry_shut_worst, carry_shut_refused, atomic64_read(&carry_faults.waited),
+			atomic64_read(&carry_faults.longest_wait), atomic64_read(&carry_calls.waited),
+			atomic64_read(&carry_calls.longest_wait));
+	mutex_unlock(&carry_steps);
+	answer = simple_read_from_buffer(to, count, position, text, at);
+	kfree(text);
+	return answer;
+}
+
+/* One at a time: the references counted at the departure are known. */
+static int carry_open_device(struct inode *inode, struct file *file)
+{
+	return atomic_cmpxchg(&carry_opened, 0, 1) ? -EBUSY : 0;
+}
+
+static int carry_close_device(struct inode *inode, struct file *file)
+{
+	atomic_set(&carry_opened, 0);
+	return 0;
+}
+
+static const struct file_operations carry_operations = {
+	.owner = THIS_MODULE,
+	.open = carry_open_device,
+	.release = carry_close_device,
+	.read = carry_read,
+	.write = carry_write,
+	.llseek = default_llseek,
+};
+
+static struct miscdevice carry_device = {
+	.minor = MISC_DYNAMIC_MINOR,
+	.name = "virtax-carry",
+	.fops = &carry_operations,
+	.mode = 0600,
+};
+
+static int __init carry_init(void)
+{
+	int error;
+
+	carry_gates_init();
+	error = carry_names_init(&carry_new);
+	if (error)
+		return error;
+	error = misc_register(&carry_device);
+	if (error)
+		carry_names_exit();
+	return error;
+}
+
+/* Reached only alone: before a module, this holds a reference on itself. */
+static void __exit carry_exit(void)
+{
+	misc_deregister(&carry_device);
+	carry_names_exit();
+	rcu_barrier();
+}
+
+module_init(carry_init);
+module_exit(carry_exit);
+MODULE_LICENSE("GPL");
+MODULE_DESCRIPTION("Stands before virtax_host while it is changed under running machines");

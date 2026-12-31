@@ -1,0 +1,256 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * The proof that no task is in a module's code, made while everything runs.
+ *
+ * Once no hook leads into the module, a task can only be in it from before.
+ * Each task is then looked at until it is seen, once, with no return address
+ * into the module on its stack: from there it can never be back. No task is
+ * stopped for it. One that sleeps or waits for a CPU is read as it is, and
+ * the reading counts only when the task has not run meanwhile; one that runs
+ * is looked at by an interrupt on its own CPU.
+ *
+ * What a stack does not show is a task that has read a hook and has not yet
+ * called it. synchronize_rcu_tasks() waits, first, for every task to have
+ * slept of its own will or been outside the kernel.
+ */
+#include <linux/delay.h>
+#include <linux/ktime.h>
+#include <linux/rcupdate.h>
+#include <linux/sched/signal.h>
+#include <linux/sched/task.h>
+#include <linux/sched/task_stack.h>
+#include <linux/kallsyms.h>
+#include <linux/smp.h>
+#include <linux/stacktrace.h>
+#include <asm/irq_regs.h>
+
+#include "carry.h"
+
+enum carry_seen { CARRY_OUTSIDE, CARRY_INSIDE, CARRY_RAN };
+
+struct carry_look {
+	struct task_struct *task;
+	const struct module *target;
+	bool through_gates;
+	enum carry_seen seen;
+};
+
+static bool carry_code(const struct carry_look *look, unsigned long word)
+{
+#ifdef CONFIG_ARM64_PTR_AUTH_KERNEL
+	/* Return addresses are signed there, in the bits an address leaves free. */
+	word = (unsigned long)ptrauth_strip_kernel_insn_pac(word);
+#endif
+	return within_module_mem_type(word, look->target, MOD_TEXT);
+}
+
+/*
+ * Reads the stack from its outer end in. A visit's mark, when visits count
+ * as outside, ends it: all that is deeper was called through the gate, which
+ * counts it. Any word that could be a return address into the module says
+ * inside, though it may be a leftover.
+ */
+static noinline __no_sanitize_address enum carry_seen carry_words(const struct carry_look *look, unsigned long from,
+								  unsigned long to, bool *visits)
+{
+	unsigned long at;
+
+	*visits = false;
+	for (at = to - sizeof(at); at >= from; at -= sizeof(at)) {
+		unsigned long word = READ_ONCE_NOCHECK(*(unsigned long *)at);
+
+		if (look->through_gates && word == carry_mark((void *)at)) {
+			*visits = true;
+			return CARRY_OUTSIDE;
+		}
+		if (carry_code(look, word))
+			return CARRY_INSIDE;
+	}
+	return CARRY_OUTSIDE;
+}
+
+static void carry_look_here(void *data)
+{
+	struct pt_regs *registers = get_irq_regs();
+	struct carry_look *look = data;
+	unsigned long stack, top;
+	bool visits;
+
+	look->seen = CARRY_RAN;
+	if (current != look->task || !registers)
+		return;
+	if (user_mode(registers)) {
+		look->seen = CARRY_OUTSIDE;
+		return;
+	}
+	top = (unsigned long)task_stack_page(current) + THREAD_SIZE;
+	stack = ALIGN_DOWN(kernel_stack_pointer(registers), sizeof(long));
+	if (stack >= top || stack < top - THREAD_SIZE)
+		return;
+	look->seen = carry_words(look, stack, top, &visits);
+	if (look->seen != CARRY_OUTSIDE || visits)
+		return;
+	if (carry_code(look, instruction_pointer(registers)))
+		look->seen = CARRY_INSIDE;
+#ifdef CONFIG_ARM64
+	if (carry_code(look, registers->regs[30]))
+		look->seen = CARRY_INSIDE;
+#endif
+}
+
+static unsigned long carry_saved_stack(const struct task_struct *task)
+{
+#ifdef CONFIG_ARM64
+	return READ_ONCE(task->thread.cpu_context.sp);
+#else
+	return READ_ONCE(task->thread.sp);
+#endif
+}
+
+/*
+ * A sleeping task whose stack has a word into the module: a call it is in,
+ * or a leftover in a part of a frame never written. The kernel's own
+ * unwinder tells them apart, and is believed only for a task that went to
+ * sleep by calls alone: across an exception on arm64 it may miss one.
+ */
+static enum carry_seen carry_unwound(const struct carry_look *look)
+{
+	/* One proof at a time (carry.c's lock), and too much for a stack. */
+	static unsigned long calls[96];
+	static char name[KSYM_SYMBOL_LEN];
+	int count = stack_trace_save_tsk(look->task, calls, ARRAY_SIZE(calls), 0);
+	int at;
+
+	if (count < 3 || count >= ARRAY_SIZE(calls))
+		return CARRY_INSIDE;
+	for (at = count - 1; at >= 0; at--) {
+		if (carry_code(look, calls[at]))
+			return CARRY_INSIDE;
+		if (look->through_gates && within_module_mem_type(calls[at], THIS_MODULE, MOD_TEXT))
+			return CARRY_OUTSIDE;
+		if (IS_ENABLED(CONFIG_ARM64)) {
+			sprint_symbol_no_offset(name, calls[at]);
+			if (!strncmp(name, "el1", 3))
+				return CARRY_INSIDE;
+		}
+	}
+	return CARRY_OUTSIDE;
+}
+
+static unsigned long carry_switches(const struct task_struct *task)
+{
+	return READ_ONCE(task->nvcsw) + READ_ONCE(task->nivcsw);
+}
+
+/* The caller is in an RCU read section: a stack is freed only after one. */
+static enum carry_seen carry_look(struct carry_look *look)
+{
+	struct task_struct *task = look->task;
+	unsigned long before, stack, top;
+	enum carry_seen seen;
+	bool visits;
+	void *page;
+
+	if (READ_ONCE(task->exit_state))
+		return CARRY_OUTSIDE;
+	if (READ_ONCE(task->on_cpu)) {
+		if (smp_call_function_single(task_cpu(task), carry_look_here, look, 1))
+			return CARRY_RAN;
+		return look->seen;
+	}
+	before = carry_switches(task);
+	smp_rmb();
+	if (READ_ONCE(task->on_cpu))
+		return CARRY_RAN;
+	page = READ_ONCE(task->stack);
+	if (!page)
+		return CARRY_OUTSIDE;
+	top = (unsigned long)page + THREAD_SIZE;
+	stack = carry_saved_stack(task);
+	if (stack >= top || stack < (unsigned long)page || !IS_ALIGNED(stack, sizeof(long)))
+		return CARRY_RAN;
+	seen = carry_words(look, stack, top, &visits);
+	if (seen == CARRY_INSIDE && (!READ_ONCE(task->on_rq) || READ_ONCE(task->se.sched_delayed)))
+		seen = carry_unwound(look);
+	smp_rmb();
+	if (READ_ONCE(task->on_cpu) || carry_switches(task) != before)
+		return CARRY_RAN;
+	return seen;
+}
+
+/*
+ * Looks at every task until none is left that could be in the module's code,
+ * but for `besides`. With `through_gates`, a task that went in by a gate
+ * counts as outside: the gate counts it. -EBUSY after `most_ms`, with the
+ * name of one that is still inside.
+ */
+int carry_prove_empty(struct module *target, bool through_gates, const struct task_struct *besides, u32 most_ms,
+		      struct carry_proof *proof)
+{
+	struct carry_look look = { .target = target, .through_gates = through_gates };
+	struct task_struct *process, *task, **suspects;
+	u64 began = ktime_get_ns(), looked;
+	u32 room = 1024, count = 0, at;
+	int error = 0;
+
+	memset(proof, 0, sizeof(*proof));
+	synchronize_rcu_tasks();
+	looked = ktime_get_ns();
+	proof->grace_us = (looked - began) / NSEC_PER_USEC;
+
+	rcu_read_lock();
+	for_each_process_thread(process, task)
+		room++;
+	rcu_read_unlock();
+	suspects = kvmalloc_array(room, sizeof(*suspects), GFP_KERNEL);
+	if (!suspects)
+		return -ENOMEM;
+
+	/* A task born later is born outside: nothing in virtax_host makes one. */
+	rcu_read_lock();
+	for_each_process_thread(process, task) {
+		proof->tasks++;
+		if (task == current || task == besides)
+			continue;
+		look.task = task;
+		if (carry_look(&look) == CARRY_OUTSIDE)
+			continue;
+		if (count == room) {
+			error = -EAGAIN;
+			break;
+		}
+		suspects[count++] = get_task_struct(task);
+	}
+	rcu_read_unlock();
+	proof->suspects = count;
+
+	while (count && !error) {
+		for (at = 0; at < count;) {
+			enum carry_seen seen;
+
+			look.task = suspects[at];
+			rcu_read_lock();
+			seen = carry_look(&look);
+			rcu_read_unlock();
+			proof->looks++;
+			if (seen != CARRY_OUTSIDE) {
+				at++;
+				continue;
+			}
+			put_task_struct(suspects[at]);
+			suspects[at] = suspects[--count];
+		}
+		if (count && ktime_get_ns() - looked > (u64)most_ms * NSEC_PER_MSEC)
+			error = -EBUSY;
+		else if (count)
+			usleep_range(100, 200);
+	}
+	proof->left = count;
+	if (count)
+		get_task_comm(proof->who, suspects[0]);
+	for (at = 0; at < count; at++)
+		put_task_struct(suspects[at]);
+	kvfree(suspects);
+	proof->look_us = (ktime_get_ns() - looked) / NSEC_PER_USEC;
+	return error;
+}
