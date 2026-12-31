@@ -206,23 +206,33 @@ class Life(threading.Thread):
                 for kind, steps in (("under_reliefs", under), ("without", beside))}
 
 
+def longest_us(a, b):
+    """The longest a machine was held up between two looks at its witness."""
+    if b["holds"] - a["holds"] <= told.HOLDS:
+        return max((took for at, took in b["hold"] if at >= a["now"]), default=20000) / 1000
+    return told.shortest(max(at for at in range(told.LENGTHS) if b["lengths"][at] > a["lengths"][at])) / 1000
+
+
+def between(before, after):
+    """Two looks at every witness, one after the other. The holds of the first are let go: they weigh, on a host that is measured."""
+    longest = [longest_us(a, b) for a, b in zip(before, after)]
+    for one in before:
+        del one["hold"]
+    return before, after, longest
+
+
 def spell(looks):
     """What the witnesses noted between two looks at them, for each pair of looks."""
-    each = [pair for before, after in looks for pair in zip(before, after)]
+    each = [pair for before, after, _ in looks for pair in zip(before, after)]
     lengths = [sum(b["lengths"][at] - a["lengths"][at] for a, b in each) for at in range(told.LENGTHS)]
     seconds = sum(b["now"] - a["now"] for a, b in each) / 1e9
     pages = 2 * sum(b["steps"] - a["steps"] for a, b in each)
-
-    def longest(a, b):
-        if b["holds"] - a["holds"] <= told.HOLDS:
-            return max((took for at, took in b["hold"] if at >= a["now"]), default=20000) / 1000
-        return told.shortest(max(at for at in range(told.LENGTHS) if b["lengths"][at] > a["lengths"][at])) / 1000
 
     longer = lambda ns: sum(count for at, count in enumerate(lengths) if told.shortest(at) >= ns)
     bad = lambda one: one["still_bad"] + one["ring_bad"]
     return {"machine_seconds": round(seconds, 1), "pages_checked": pages, "pages_a_machine_second": round(pages / seconds),
             "bad_pages": sum(bad(b) - bad(a) for a, b in each),
-            "longest_us": [round(max(longest(before[at], after[at]) for before, after in looks), 1) for at in range(len(looks[0][0]))],
+            "longest_us": [round(max(longest[at] for _, _, longest in looks), 1) for at in range(len(looks[0][0]))],
             "holds_a_machine_second": {f"over_{us}_us": round(longer(us * 1000) / seconds, 4)
                                        for us in (32, 128, 512, 1024, 4096, 16384)},
             "still_running": all(b["steps"] > a["steps"] for a, b in each)}
@@ -281,7 +291,7 @@ def judge(count, swaps, modules, memory, seed, out, say=lambda text: print(text,
         raise Failed("the witness does not compile: it takes gcc and libc's static library")
     taints, free = wrong_taints(), available_mib()
     chance = random.Random(seed)
-    machines = life = None
+    machines = life = look = before = None
     result = {"when": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"), "host": host(),
               "asked": {"machines": count, "swaps": swaps, "memory": memory, "seed": seed}, "began": began}
     try:
@@ -316,7 +326,7 @@ def judge(count, swaps, modules, memory, seed, out, say=lambda text: print(text,
                     reliefs.append((since, time.monotonic()))
                     say(f"   {len(done) + len(refused)} asked for, {len(done)} done, {len(refused)} refused")
                 before, look = look, machines.witnesses()
-                looks[kind].append((before, look))
+                looks[kind].append(between(before, look))
         lasted = sum(end - start for start, end in reliefs)
         held_after = status()["holds"]
         lived = life.end(reliefs)
@@ -329,6 +339,8 @@ def judge(count, swaps, modules, memory, seed, out, say=lambda text: print(text,
         if machines:
             say("taking the machines away")
             machines.clear()
+            for one in look or []:
+                one.pop("hold", None)
             gone = settled_mib()
 
     faults = [one["gates"]["fault_longest_ns"] / 1000 for one in done]

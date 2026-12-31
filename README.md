@@ -83,35 +83,46 @@ turns with four as long without a relief, to have something to compare with.
 
 ## Results
 
-A hundred reliefs in a row under ten running machines, between random releases.
-**These figures come from a virtual server, not from bare metal.** Virtax's
-machines are then virtual machines inside a virtual machine: slower, and noisier.
+A hundred reliefs under ten running machines, between random releases, on three
+occasions. **None of them on bare metal**: Virtax's machines are then virtual
+machines inside a virtual machine, slower and noisier than on a server.
 
-| | x86-64, GitHub runner, 2 processors |
-|---|---|
-| reliefs done | 100 of 100, 30 different hops |
-| pages read back and checked under them | 28,348,132, none bad |
-| captures, clones, hibernations meanwhile | 182 steps, none failed |
-| machines' gate to memory shut | 2.2 us median, 1.1 ms once |
-| accesses to memory that had to wait for it | 1 in the hundred reliefs, 0.7 ms |
-| gate to the worker's calls shut | 0.45 ms median, 3.9 ms at most |
-| memory a relief takes for itself | 0.5 MiB, for half a second |
+| | x86-64, GitHub runner | the same, a second run | arm64, a virtual machine on a Mac |
+|---|---|---|---|
+| processor | AMD EPYC 7763, 2 given | AMD EPYC 9V74, 2 given | Apple M5, 4 given |
+| reliefs done | 100 of 100 | 100 of 100 | 100 of 100 |
+| pages read back and checked under them | 28,348,132, none bad | 34,596,460, none bad | 16,456,860, none bad |
+| captures, clones, hibernations meanwhile | 182 steps, none failed | 171 steps, none failed | 33 steps, none failed |
+| machines' gate to memory shut, median and most | 2.2 us, 1,109 us | 2.1 us, 36 us | 1.8 us, 173 us |
+| accesses that had to wait for it | 1, 0.7 ms at most | none | 4, 0.2 ms at most |
+| gate to the worker's calls shut, median and most | 0.45 ms, 3.9 ms | 0.44 ms, 1.9 ms | 0.45 ms, 5.7 ms |
+| memory a relief takes for itself | 0.5 MiB | 0.5 MiB | 0.5 MiB |
 
-Seen from inside the machines, against the same time without a relief:
+Seen from inside the machines, against as long without a relief:
 
-| | with reliefs | without |
-|---|---|---|
-| longest a machine was held up | 211 ms | 166 ms |
-| the same, median of the ten machines | 154 ms | 131 ms |
-| holds over 16 ms, for each second of a machine | 0.98 | 0.64 |
-| work done (pages a machine checks a second) | 34,592 | 37,736 |
+| with reliefs / without | x86-64 | second run | arm64 |
+|---|---|---|---|
+| longest a machine was held up | 211 ms / 166 ms | 120 ms / 95 ms | 576 ms / 576 ms |
+| the same, median of the ten machines | 154 ms / 131 ms | 82 ms / 49 ms | 282 ms / 201 ms |
+| holds over 16 ms, for each second of a machine | 0.97 / 0.64 | 0.40 / 0.33 | 2.76 / 2.72 |
+| pages a machine checks a second | 34,592 / 37,736 | 45,154 / 48,400 | 20,857 / 21,315 |
 
-A machine here is held up for over 100 ms even with no relief at all: ten of them
-share two processors that are themselves virtual. Holds are
-somewhat longer and more frequent with reliefs, and we have not told apart what
-the gates do there from the processor time a relief takes. How long the longest
-pause would be on a real server, this does not say. The 8% of work lost is with a relief every 0.8 s; nobody
-would do more than one.
+A machine here is held up for a tenth of a second and more even with no relief at
+all. Holds are somewhat longer with reliefs, and we have not told apart what the
+gates do there from the processor time a relief takes. How long the longest pause
+would be on a real server, this does not say. The work lost (2% to 8%) is with a
+relief every 0.7 s; nobody would do more than one. On the Mac, the machines were
+still slow from their start when the measure began.
+
+**One thing is not explained, and it happens without Relève too.** On the Mac,
+the machines sometimes all but stop, and do not answer Virtax for up to a
+minute. We saw it first in runs with reliefs, and took it for ours. It then came
+in a virtual machine started afresh, where the relay had never been loaded: after
+ten minutes of the same machines, captures and clones, ten witnesses went from
+about 780 steps a second to 110, then to none. The Mac was short of memory then
+and had compressed half of the virtual machine's. We suspect that and have not
+shown it, and we have too few runs to say that reliefs do not make it likelier.
+It never came on x86-64.
 
 Every figure is in [`results/`](results), and
 [the workflow](.github/workflows/judge.yml) makes them again on a fork, for free.

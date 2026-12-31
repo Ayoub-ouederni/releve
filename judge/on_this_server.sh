@@ -1,6 +1,6 @@
 #!/bin/bash
 # Makes the server it runs on a Virtax of one node, as the documentation says
-# (docs.virtax.dev/setup/one-server), and runs `releve judge` on it. For a
+# (docs.virtax.dev/setup/one-server), shows one relief, and runs `releve judge`. For a
 # fresh server with KVM, a kernel of 6.17 or later and passwordless sudo: a
 # rented one, or a GitHub runner (.github/workflows/judge.yml).
 #
@@ -44,4 +44,5 @@ export VIRTAX_API VIRTAX_API_KEY
 cd "$here"
 make -C carry >/dev/null
 [ -d modules ] || ./releve fetch
+judge/one.py modules/0.1.22/virtax_host.ko "modules/$version/virtax_host.ko"
 exec ./releve judge "$@"
