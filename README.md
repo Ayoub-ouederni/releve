@@ -77,9 +77,9 @@ the user whose `vx` works:
 
 It starts one machine and nine clones of it. In each, a small program never
 stops reading, checking and writing its memory, and notes every time it was held
-up. Then come a hundred reliefs one after another, between random releases,
-while machines beside them are captured, cloned, hibernated and woken. Then the
-same time again without reliefs, to have something to compare with.
+up. Then come a hundred reliefs, between random releases, while machines beside
+them are captured, cloned, hibernated and woken. They come in four spells, in
+turns with four as long without a relief, to have something to compare with.
 
 ## Results
 
@@ -103,12 +103,13 @@ Seen from inside the machines, against the same time without a relief:
 |---|---|---|
 | longest a machine was held up | 211 ms | 166 ms |
 | the same, median of the ten machines | 154 ms | 131 ms |
+| holds over 16 ms, for each second of a machine | 0.98 | 0.64 |
 | work done (pages a machine checks a second) | 34,592 | 37,736 |
 
 A machine here is held up for over 100 ms even with no relief at all: ten of them
-share two processors that are themselves virtual. So this says that a relief
-stays within that noise. It does not say how long the longest pause of a machine
-would be on a real server. The 8% of work lost is with a relief every 0.8 s; nobody
+share two processors that are themselves virtual. Reliefs add to that, and the
+relief's own work on those two processors is a good part of it. How long the
+longest pause would be on a real server, this does not say. The 8% of work lost is with a relief every 0.8 s; nobody
 would do more than one.
 
 Every figure is in [`results/`](results), and
