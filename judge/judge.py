@@ -248,6 +248,16 @@ def available_mib():
         return int(re.search(r"MemAvailable:\s*(\d+)", file.read())[1]) // 1024
 
 
+def settled_mib(patience=120):
+    """The memory available once it stops growing: what ran the machines gives its own back some time after them."""
+    most, until, still = available_mib(), time.monotonic() + patience, 0
+    while time.monotonic() < until and still < 10:
+        time.sleep(2)
+        now = available_mib()
+        most, still = (now, 0) if now > most + 8 else (most, still + 1)
+    return most
+
+
 def wrong_taints():
     with open("/proc/sys/kernel/tainted") as file:
         taint = int(file.read())
@@ -319,8 +329,7 @@ def judge(count, swaps, modules, memory, seed, out, say=lambda text: print(text,
         if machines:
             say("taking the machines away")
             machines.clear()
-            time.sleep(3)
-            gone = available_mib()
+            gone = settled_mib()
 
     faults = [one["gates"]["fault_longest_ns"] / 1000 for one in done]
     shut = [one["handover"]["faults_shut_ns"] / 1000 for one in done]

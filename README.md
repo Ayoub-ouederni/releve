@@ -83,7 +83,38 @@ same time again without reliefs, to have something to compare with.
 
 ## Results
 
-<!-- results -->
+A hundred reliefs in a row under ten running machines, between random releases.
+**These figures come from a virtual server, not from bare metal.** Virtax's
+machines are then virtual machines inside a virtual machine: slower, and noisier.
+
+| | x86-64, GitHub runner, 2 processors |
+|---|---|
+| reliefs done | 100 of 100, 30 different hops |
+| pages read back and checked under them | 28,348,132, none bad |
+| captures, clones, hibernations meanwhile | 182 steps, none failed |
+| machines' gate to memory shut | 2.2 us median, 1.1 ms once |
+| accesses to memory that had to wait for it | 1 in the hundred reliefs, 0.7 ms |
+| gate to the worker's calls shut | 0.45 ms median, 3.9 ms at most |
+| memory a relief takes for itself | 0.5 MiB, for half a second |
+
+Seen from inside the machines, against the same time without a relief:
+
+| | with reliefs | without |
+|---|---|---|
+| longest a machine was held up | 211 ms | 166 ms |
+| the same, median of the ten machines | 154 ms | 131 ms |
+| work done (pages a machine checks a second) | 34,592 | 37,736 |
+
+A machine here is held up for over 100 ms even with no relief at all: ten of them
+share two processors that are themselves virtual. So this says that a relief
+stays within that noise. It does not say how long the longest pause of a machine
+would be on a real server. The 8% of work lost is with a relief every 0.8 s; nobody
+would do more than one.
+
+Every figure is in [`results/`](results), and
+[the workflow](.github/workflows/judge.yml) makes them again on a fork, for free.
+The authors' own test suite passes with 358 reliefs under it:
+[results/official-suite.md](results/official-suite.md).
 
 ## How it works
 
