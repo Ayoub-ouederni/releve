@@ -8,9 +8,11 @@
  * once the new module has the machines, and the devices' names follow.
  */
 #include <linux/device.h>
+#include <linux/kernfs.h>
 #include <linux/kobject.h>
 #include <linux/notifier.h>
 #include <linux/string.h>
+#include <linux/sysfs.h>
 
 #include "carry.h"
 
@@ -23,6 +25,23 @@ struct carry_engine *carry_next;
 
 static struct carry_engine *carry_room;
 
+/*
+ * On a kernel that shows modules' type information, the old module's is
+ * still under the name it had, and the new one's would be refused its place,
+ * with a warning. It goes first; the old module misses nothing by it.
+ */
+static void carry_free_type_name(const char *name)
+{
+	struct kernfs_node *types = kernfs_find_and_get_ns(kernel_kobj->sd, "btf", NULL);
+	struct bin_attribute file = { .attr.name = name };
+	struct kobject directory = { .sd = types };
+
+	if (!types)
+		return;
+	sysfs_remove_bin_file(&directory, &file);
+	kernfs_put(types);
+}
+
 static int carry_module_event(struct notifier_block *block, unsigned long event, void *data)
 {
 	struct module *module = data;
@@ -34,6 +53,7 @@ static int carry_module_event(struct notifier_block *block, unsigned long event,
 	}
 	if (event != MODULE_STATE_COMING || !READ_ONCE(carry_expecting) || strcmp(module->name, CARRY_OFFICIAL))
 		return NOTIFY_DONE;
+	carry_free_type_name(CARRY_OFFICIAL);
 	/* Its code has not run yet: what it is about to register is still to be chosen. */
 	error = carry_engine_read(carry_room, module);
 	if (error) {
@@ -50,6 +70,8 @@ static int carry_module_event(struct notifier_block *block, unsigned long event,
 
 static struct notifier_block carry_modules = {
 	.notifier_call = carry_module_event,
+	/* Before the kernel's own, which shows the module's types. */
+	.priority = 1,
 };
 
 int carry_names_init(struct carry_engine *next)
