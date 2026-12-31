@@ -66,9 +66,16 @@ having passed a gate. Nobody counts those. So, before anything else is done:
 2. Every task of the system is looked at until it has been seen **once** with no
    return address into the module on its stack. A task not running is read as it
    lies, and the reading counts only if it did not run meanwhile. A running one
-   is looked at by an interrupt on its own CPU. There is no `stop_machine`.
+   is looked at by an interrupt on its own CPU; when that does not see where the
+   task was, a kernel thread takes its place on that CPU for a moment and reads
+   it. There is no `stop_machine`.
 3. Any word that *could* be a return address counts as one. The kernel's
-   unwinder is asked only to dismiss a leftover, for a task that sleeps.
+   unwinder is asked only to dismiss a leftover: on x86-64 for any task, since
+   it says when it lost its way, on arm64 for one that sleeps.
+4. The kernel's own tracers (function_graph, fprobes, kretprobes) take return
+   addresses off the stack and keep them elsewhere: that is looked at too.
+   [`tests/blocked.py`](../tests/blocked.py) stops a task inside the module with
+   such a tracer on.
 
 A task that came in *by* a gate leaves, on its own stack, a mark that is only
 valid at that very address: it is what tells the two apart.
@@ -110,10 +117,16 @@ gives up and reopens by itself after a bounded time. Then:
    the relief is refused.
 3. When the two releases lay a structure out differently, the new ones are
    written beside the old ones. Machines still run on the old ones.
-4. The faults' gate closes. What is left takes microseconds: copy the bitmaps
-   that faults write, move the lists' heads and the put-away's state, exchange
-   the two modules' pages of zeros, and set one pointer. The gate opens on the
-   new module.
+4. The faults' gate closes. What is left is short: move the lists' heads and the
+   put-away's state, exchange the two modules' pages of zeros, and set one
+   pointer. The gate opens on the new module. A touch of memory that does not
+   end in time opens the gate again, and between two tries the module's lock is
+   let go of: that touch may be waiting for it.
+
+Only one thing done with the machines' gate shut grows with their memory:
+between 0.1.22 and the others, two bitmaps are copied, 64 MiB for each TiB the
+machines map. The few microseconds measured are with 2.5 GiB of machines; with a
+TiB, that copy alone would take milliseconds.
 
 Pages, layers and the slots of the put-away file are not copied, not even
 visited: they change owner where they are. That is why a frozen layer shared by
@@ -138,9 +151,30 @@ The layouts are not written by hand. [`layouts/`](../layouts) compiles the C of
 each official package with one question added, `offsetof`, and writes
 [`carry/layouts.h`](../carry/layouts.h).
 
-What is not known is refused, before anything is touched: a release with no
-layout here, a variable the relay has no rule for, a variable whose size
-changed, an operation the relay does not stand for.
+What is not known is refused. The tool looks at both releases before it begins.
+The relay looks again at what it finds in memory: a variable it has no rule for,
+one whose size changed, an operation it does not stand for. For the old module
+that is before anything is changed; for the new one, once it is loaded, and it
+is then unloaded and the old one gets its name back.
+
+### Three things done to the kernel's own objects
+
+- A memory is a file of the module's own small file system, and its inode says
+  which mount it is of. The old module takes its mount down as it goes, so
+  `inode->i_sb` is set to the new module's, under the new module's lock.
+- `module->name` is written, beside `kobject_rename()`: it is what `insmod` looks
+  at for a module of the same name.
+- On a kernel that shows modules' types, `/sys/kernel/btf/virtax_host` is the old
+  module's, and the new one would be refused the name. It is removed first, and
+  goes with the old module: until the next load, tools that read a module's BTF
+  do not find virtax_host's.
+
+### Locks, from the outside in
+
+The relay's own (one step at a time), then the calls' gate, then the old
+module's `virtax_mutex`, then the new one's, then the faults' gate. A fault
+takes no lock before it enters its gate. `mmap_lock` is taken for reading while
+hooks are moved, with none of the others but the first.
 
 ## What is refused, and what it looks like
 
@@ -149,7 +183,8 @@ changed, an operation the relay does not stand for.
 | a task stopped inside the old module | adopt | the relay leaves, nothing changed |
 | a call that does not end | hand over | retried for a minute, other calls never wait more than 0.1 s at a time |
 | a full put-away file, and machines that hold all they may ([`tests/limit.py`](../tests/limit.py)) | hand over | the new module is unloaded; with room in the file it works |
-| a new module of an unknown release | hand over | the new module is unloaded |
+| a release that is not known, a kernel that takes signed modules only | before it begins | nothing was done |
+| a new module that is not as its release is known to be | hand over | the new module is unloaded |
 | the new module does not accept the state | probation | handed back, unloaded |
 
 The last one happens for real. 0.1.27 accepts a put-away limit of a single page,
@@ -168,6 +203,10 @@ had just turned off. The authors' own suite showed it.)
 - **A kernel with lockdep** ties lock classes to addresses in the module that
   made the lock. Once that module is gone, lockdep says so once and turns itself
   off. Distribution kernels do not have it.
+- **Kernels.** Tried on Linux 7.0 (Ubuntu's, x86-64 and arm64, and one built with
+  KASAN) and nothing else. It needs `CONFIG_KALLSYMS_ALL`, and does not build
+  without. PREEMPT_RT, more than one NUMA node and more than four processors have
+  not been tried.
 - **`/sys/module/virtax_host` is missing** for the few milliseconds between the
   old module giving up its name and the new one taking it. `/dev/virtax-*` never
   is.

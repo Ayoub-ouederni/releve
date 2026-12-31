@@ -6,6 +6,12 @@
 under running Virtax machines. Nothing is stopped, nothing is paused, and the
 module keeps its name.**
 
+In kernel terms: a live upgrade of an out-of-tree module that owns the memory of
+running VMs. A second module swaps `f_op` and `vm_ops` for its own while they are
+in use, proves by the tasks' stacks, as livepatch does, that nobody is left in
+the old code, then hands the state over, converting it when two releases lay it
+out differently.
+
 ```console
 $ sudo rmmod virtax_host
 rmmod: ERROR: Module virtax_host is in use
@@ -30,6 +36,13 @@ says no:
 
 The module's source changed five times between 26 and 29 December alone (0.1.22,
 0.1.24, 0.1.25, 0.1.26, 0.1.27).
+
+Some words, as they are used here: a **relief** is one such change. The **relay**
+is the second module, loaded while it lasts. A **gate** is where the relay can
+make callers wait. **Regions**, **layers** and **chains** are virtax_host's own:
+what a machine maps, a frozen set of pages clones share, and the layers one
+region reads through. **Put away** is virtax's word for pages it moved to a file
+on disk to stay under a memory limit.
 
 ## What was there before, and what is new here
 
@@ -61,8 +74,16 @@ memory. We may simply not have seen it.
 
 ## Try it
 
-On a server that runs Virtax ([one is enough](https://docs.virtax.dev/setup/one-server)),
-with the kernel's headers, `make`, `gcc` and `dpkg-deb`:
+It takes:
+
+- a server that runs Virtax ([one is enough](https://docs.virtax.dev/setup/one-server)),
+  on x86-64 or arm64, with one of the releases known here: 0.1.22, 0.1.24 to
+  0.1.29. `./releve status` says which is loaded.
+- a kernel that takes unsigned modules (Secure Boot off) and was built with
+  `CONFIG_KALLSYMS_ALL`, as Debian's, Ubuntu's and Fedora's are; and its headers.
+- `make`, `gcc`, `dpkg-deb` and `sudo`. For the measures, also libc's static
+  library, `readelf`, `sudo` without a password, and `vx` set up (`VIRTAX_API`,
+  `VIRTAX_API_KEY`).
 
 ```sh
 make -C carry                 # the relay, for the running kernel
@@ -71,8 +92,13 @@ sudo ./releve status
 sudo ./releve swap modules/0.1.28/virtax_host.ko
 ```
 
-Then the measures, which make their own machines and take them away. Run them as
-the user whose `vx` works:
+It is refused, with everything as before, when something is not as it must be; and
+`sudo ./releve recover` ends one that was cut short.
+
+Then the measures. They make their own machines and take them away, but **the
+module they change is the host's**: it goes down to 0.1.22 and up again under
+whatever machines are there, and the release the host had is put back at the end.
+Run them as the user whose `vx` works:
 
 ```sh
 judge/one.py modules/0.1.22/virtax_host.ko modules/0.1.28/virtax_host.ko   # one relief under four machines, shown
@@ -84,6 +110,9 @@ stops reading, checking and writing its memory, and notes every time it was held
 up. Then come a hundred reliefs, between random releases, while machines beside
 them are captured, cloned, hibernated and woken. They come in four spells, in
 turns with four as long without a relief, to have something to compare with.
+
+On a fresh server without Virtax, `judge/on_this_server.sh` installs it as its
+documentation says, then does all of the above.
 
 ## Results
 
@@ -165,7 +194,8 @@ and `vx` for the machines the measures run on.
 |---|---|
 | every hop keeps every page | [`tests/hops.sh`](tests/hops.sh): the 30 hops between six releases, looked at page by page |
 | the tests are not blind | [`tests/blind.sh`](tests/blind.sh): the relay gets one thing wrong on purpose, four times; each must be seen |
-| nobody is left in the old code | [`tests/blocked.py`](tests/blocked.py): a fault and a call stopped *inside* the old module with the authors' own test hooks; the relief must be refused, then succeed |
+| nobody is left in the old code | [`tests/blocked.py`](tests/blocked.py): a fault and a call stopped *inside* the old module with the authors' own test hooks; the relief must be refused, then succeed. Again with the kernel's function_graph tracer on, which hides return addresses |
+| a busy server does not stop it | [`tests/busy.sh`](tests/busy.sh): a task that never gives its processor up, in a program, in the kernel, in a guest |
 | each step can be undone | [`tests/refusals.sh`](tests/refusals.sh), and [`tests/real_refusal.sh`](tests/real_refusal.sh), where 0.1.28 really refuses a state 0.1.27 accepts |
 | the memory limit holds | [`tests/limit.py`](tests/limit.py): reliefs while a program writes far more than the limit, as fast as it can |
 | it can be killed | [`tests/killed.sh`](tests/killed.sh): `kill -9` at a random moment, then `releve recover` |
@@ -176,10 +206,10 @@ and `vx` for the machines the measures run on.
 
 - It replaces the module, not the whole of a release. `virtax-install up` still
   refuses a single server that carries machines.
-- Known releases only: 0.1.22 and 0.1.24 to 0.1.28. A release whose layout or
-  variables are not known is refused before anything is touched. Adding one is
-  running `layouts/make.py` on its package, and a decision for each new
-  variable.
+- Known releases only: 0.1.22 and 0.1.24 to 0.1.29. Another is refused before
+  anything is done.
+- Linux 7.0 only, on four processors at most: no other kernel and no larger
+  machine has been tried.
 - A machine stuck in a fault (the put-away file is full, and it waits for room)
   makes the relief refused, not forced.
 - With a put-away limit, machines may hold up to 64 MiB more than it for the half
@@ -189,6 +219,15 @@ and `vx` for the machines the measures run on.
   changes hands. `/dev/virtax-*` never is.
 - It is a hackathon project that writes into the internals of a running kernel.
   Try it on a server you can restart.
+
+## Adding a release
+
+`layouts/make.py` reads the packages of all the releases and writes
+`carry/layouts.h` anew; the version goes in `KNOWN`, in `releve`. A release with
+the same structures and variables, such as 0.1.29, needs no more. A structure
+other than `Region` that changes stops `make.py`. A new variable is refused by
+the relay until `carry/carry.h` says what it is: moved, empty when the gates are
+shut, or each module's own.
 
 ## What was made during the hackathon
 
