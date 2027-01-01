@@ -2,10 +2,10 @@
 
 Each file is what `./releve judge --machines 10 --swaps 100` wrote: a hundred
 reliefs under ten machines, in turns with as long without. Hours are UTC. The last
-four, in bold, are of the relay as it is now, and are those of the
-[README](../README.md#results). Not here: runs made while the measure itself was
-being written, and those of three commits in between (2b95043, 9fea917, a14a6e4),
-where everything held.
+five, in bold, are of the relay as it is now; the first four of them are those of
+the [README](../README.md#results). Not here: runs made while the measure itself
+was being written, and those of three commits in between (2b95043, 9fea917,
+a14a6e4), where everything held.
 
 | when | where | the relay, by commit | pages checked under reliefs | bad | steps, and failed with / without reliefs | work lost |
 |---|---|---|---|---|---|---|
@@ -23,5 +23,6 @@ where everything held.
 | **[2027-01-01 01:46](nested-x86_64-2027-01-01T0146.json)** | x86-64, GitHub runner | b8674f1 | 34,162,484 | 0 | 387, 0 / 0 | 8% |
 | **[2027-01-01 01:54](nested-aarch64-2027-01-01T0154.json)** | arm64, on a Mac | b8674f1 | 11,661,342 | 0 | 60, 1 / 1 | 35% |
 | **[2027-01-01 02:00](nested-x86_64-2027-01-01T0200.json)** | x86-64, GitHub runner | b8674f1 | 28,676,908 | 0 | 360, 0 / 0 | 6% |
+| **[2027-01-01 02:11](nested-x86_64-2027-01-01T0211.json)** | x86-64, GitHub runner | b8674f1 | 30,450,966 | 0 | 522, 0 / 0 | 4% |
 
 The authors' own test suite, with reliefs under it: [official-suite.md](official-suite.md).

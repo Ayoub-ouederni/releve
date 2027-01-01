@@ -159,12 +159,12 @@ compressed half of the virtual machine's: we suspect that and have not shown it,
 and we have too few runs to say that reliefs do not make it likelier. It never
 came on x86-64.
 
-Ten more such measures, of the relay as it was on the way here, are in
-[`results/`](results) with every figure: 1,400 reliefs in all, 317 million pages
-checked under them, none bad. [The workflow](.github/workflows/judge.yml) makes
-them again on a fork, for free. The authors' own test suite was run with 440
-reliefs under it: 105 of its 106 tests passed, and the other fails at times
-without reliefs as well: [results/official-suite.md](results/official-suite.md).
+Eleven more such measures are in [`results/`](results) with every figure, a fifth of
+the relay as it is now and ten of what it was on the way here: 1,500 reliefs in
+all, 347 million pages checked under them, none bad. [The workflow](.github/workflows/judge.yml) makes
+them again on a fork, for free. The authors' own test suite was run with
+reliefs under it all along, 440 and then 428: 105 of its 106 tests passed each
+time, and the other fails at times without reliefs as well: [results/official-suite.md](results/official-suite.md).
 
 ## How it works
 

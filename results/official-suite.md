@@ -18,13 +18,14 @@ authors' own list. That leaves 106. On GitHub's x86-64 runners, Linux
 | 30fa381 | 106 | 390 | 20 | 106 |
 | 0e13a18 | 105 | 424 | 20 | 106 |
 | **b8674f1, as it is now** | 106 | 440 | 2 | 105 |
+| **the same, again** | 106 | 428 | 1 | 105 |
 
 - **The first two rows** are from before the first three repairs below, and the
   first from before the runner had what two tests ask of a machine: four threads,
   and a `/dev` that is not `noexec`.
 - **The one that still fails at times, with reliefs and without**, is always the same:
   `giving_up_a_large_layer_mostly_put_away…` needs the give-up to last 20 ms to
-  tell anything, and it lasted 12.6, 15.9 and 16.7. It is a matter of timing on
+  tell anything, and it lasted 12.6, 15.9, 16.7 and 17.2. It is a matter of timing on
   those runners.
 - **The refused** came while a test had the put-away file full on purpose and
   the machines at their limit. That is a refusal by design: see the limits in the
