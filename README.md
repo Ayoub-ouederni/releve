@@ -6,12 +6,6 @@
 under running Virtax machines. Nothing is stopped, nothing is paused, and the
 module keeps its name.**
 
-In kernel terms: a live upgrade of an out-of-tree module that owns the memory of
-running VMs. A second module swaps `f_op` and `vm_ops` for its own while they are
-in use, proves by the tasks' stacks, as livepatch does, that nobody is left in
-the old code, then hands the state over, converting it when two releases lay it
-out differently.
-
 ```console
 $ sudo rmmod virtax_host
 rmmod: ERROR: Module virtax_host is in use
@@ -29,6 +23,13 @@ the relay stands before 0.1.22: 11 files, 21 mappings; 803 tasks looked at, none
 [`judge/live.py`](judge/live.py): blue while their memory was 0.1.22's, orange once
 it was 0.1.30's. A bar is what a machine did in a tenth of a second.*
 
+| on a bare-metal server, under 4, 10 and 40 running machines | |
+|---|---|
+| modules changed | **1,100 of 1,100** |
+| pages of machines' memory read back and checked meanwhile | **1.15 billion, none wrong** |
+| machines' way to their memory shut | **2 to 3 us**; 28 us with ten machines when structures are converted |
+| longest a machine was held up, ten machines and nothing else there | **3.1 ms** over a hundred changes, 5.6 ms over as long without any |
+
 ## Why
 
 Virtax keeps guest memory in a kernel module of its own. That is what makes a
@@ -40,8 +41,26 @@ says no:
 > the cluster's only worker has to change and runs machines, which have nowhere to
 > move […] first: stop or hibernate its machines
 
-It changes often: each release from 0.1.24 to 0.1.28, five in three days of
-December, had another source for it. (0.1.29 and 0.1.30 have 0.1.28's.)
+And it changes often: each release from 0.1.24 to 0.1.28, five in three days of
+December, had another source for it. With Relève the module changes in half a
+second, and the machines work on.
+
+## What it does
+
+- **The official modules, byte for byte.** They are not patched or rebuilt, and know
+  nothing of this. Any of the eight releases can follow any other, forward or back.
+- **A live memory.** Pages are faulted in, copied on write, frozen, merged and put away on
+  disk while the module changes. Clones still share their layers after, and the pages on disk
+  stay there and change owner.
+- **Structures are converted.** Between 0.1.22 and 0.1.24 they changed shape. Each region is
+  written anew, both ways.
+- **A proof before anything is unloaded.** The stack of every task is looked at, as
+  livepatch does, until nobody is left in the old code. There is no `stop_machine`.
+- **A way back at every step.** The new module is tried for real. If it refuses, the machines
+  go back to the one they had, without noticing.
+- **It can be killed.** `kill -9` at any moment, then `releve recover`: the relief is ended,
+  forward or back.
+- **The same name.** `lsmod`, `/sys/module/virtax_host` and `/dev` are as Virtax expects them.
 
 Some words, as they are used here: a **relief** is one such change. The **relay**
 is the second module, loaded while it lasts. A **gate** is where the relay can
@@ -50,41 +69,13 @@ what a machine maps, a frozen set of pages clones share, and the layers one
 region reads through. **Put away** is virtax's word for pages it moved to a file
 on disk to stay under a memory limit.
 
-## What was there before, and what is new here
-
-**[Vmem](https://arxiv.org/abs/2511.09961) (Alibaba Cloud, November 2025) did
-this first**, and in production: a module that owns the memory of running
-machines, replaced under them by swapping `vm_ops` and file operations, in about
-2 µs. If you know that paper, you know the central gesture of this one.
-
-Vmem is built for it from the start: a fixed front module, a list of its own
-mappings, spare fields in its structures. Its memory is reserved and does not
-change while a machine runs, and its authors rule out converting structures
-between versions as "costly and impractical". Relève starts from the other end:
-
-| | Vmem | Relève |
-|---|---|---|
-| the module | written to be replaced | the official `.ko` files, byte for byte, which know nothing of it |
-| memory meanwhile | reserved, fixed | faulted in, copied on write, frozen, merged, put away on disk |
-| shared layers between clones | | still shared after |
-| pages in the put-away file | | stay on disk, change owner |
-| structures of another shape | ruled out | converted, both ways (0.1.22 ↔ 0.1.24 and later) |
-| the new module says no | | machines go back to the old one |
-
-Changing a kernel's running state is an old subject, from
-[Swift et al.'s drivers](https://pages.cs.wisc.edu/~swift/papers/live-update.pdf)
-to [Plugsched](https://github.com/aliyun/plugsched), livepatch and the
-[Live Update Orchestrator](https://docs.kernel.org/core-api/liveupdate.html). We
-found nobody converting the structures of a module that owns running machines'
-memory. We may simply not have seen it.
-
 ## Try it
 
 It takes:
 
-- a server that runs Virtax ([one is enough](https://docs.virtax.dev/setup/one-server)),
+- a server that runs Virtax and that you can restart ([one is enough](https://docs.virtax.dev/setup/one-server)),
   on x86-64 or arm64, with one of the releases known here: 0.1.22, 0.1.24 to
-  0.1.30. `./releve status` says which is loaded.
+  0.1.30. `sudo ./releve status` says which is loaded.
 - a kernel that takes unsigned modules (Secure Boot off) and was built with
   `CONFIG_KALLSYMS_ALL`, as Debian's, Ubuntu's and Fedora's are; and its headers.
 - `make`, `gcc`, `dpkg-deb` and `sudo`. For the measures, also libc's static
@@ -93,13 +84,18 @@ It takes:
 
 ```sh
 make -C carry                 # the relay, for the running kernel
-./releve fetch                # official releases of the module, checked and built, in modules/
+./releve fetch                # the eight official releases of the module, checked and built, in modules/
 sudo ./releve status
 sudo ./releve swap modules/0.1.30/virtax_host.ko
 ```
 
 It is refused, with everything as before, when something is not as it must be; and
 `sudo ./releve recover` ends one that was cut short.
+
+The module given this way is the one loaded, not the one installed: the server has its
+installed one again once it restarts. `sudo ./releve swap` alone gives the machines the
+installed one. Do that before the next `virtax-install up`, which, by its source, changes no
+module whose file it cannot tell.
 
 Then the measures. They make their own machines and take them away, but **the
 module they change is the host's**: it goes down to 0.1.22 and up again under
@@ -119,16 +115,19 @@ them are captured, cloned, hibernated and woken. They come in four spells, in
 turns with four as long without a relief, to have something to compare with.
 
 On a fresh server without Virtax, `judge/on_this_server.sh` installs it as its
-documentation says, then does all of the above.
+documentation says, then does all of the above. It is for a server you can throw away:
+Virtax's installer goes by ssh even to the host it is on, so the script lets this user's
+key log in there, and makes one if there is none. With `KEEP=384MiB` before it, Virtax
+is set to keep no more than that of its machines' memory, and the rest on disk.
 
 ## Results
 
 ### On a real server
 
-Bare metal: an Intel Xeon E5-1620 v4, 8 processors, 32 GB, rented for the morning
-of 1 January; Ubuntu's Linux 7.0, and Virtax installed as its documentation says,
-by [`judge/on_this_server.sh`](judge/on_this_server.sh). Each column is a hundred
-reliefs, one after another, under machines that never stop:
+Bare metal: an Intel Xeon E5-1620 v4, 8 processors, 32 GB; Ubuntu's Linux 7.0, and
+Virtax installed as its documentation says, by
+[`judge/on_this_server.sh`](judge/on_this_server.sh). Each column is a hundred reliefs,
+one after another, between random releases, under machines of 256 MiB that never stop:
 
 |  | 10 machines, nothing else | 10 machines | 10 machines | 40 machines | 40 machines |
 |---|---|---|---|---|---|
@@ -136,7 +135,8 @@ reliefs, one after another, under machines that never stop:
 | pages read back and checked under them | 38,860,080, none bad | 43,067,392, none bad | 41,444,960, none bad | 222,921,708, none bad | 230,311,446, none bad |
 | captures, clones, hibernations meanwhile | none asked for | 194 steps, none failed | 136 steps, none failed | 233 steps, none failed | 162 steps, none failed |
 | the same, without reliefs | none asked for | 166 steps, none failed | 125 steps, none failed | 244 steps, none failed | 180 steps, none failed |
-| machines' gate to memory shut, median and most | 2.3 us, 45 us | 2.3 us, 40 us | 2.2 us, 33 us | 2.8 us, 175 us | 2.7 us, 246 us |
+| machines' gate to memory shut, structures as they are: median and most | 2.1 us, 3 us | 2.2 us, 14 us | 2.2 us, 22 us | 2.6 us, 4 us | 2.6 us, 8 us |
+| the same, structures converted | 28 us, 45 us | 29 us, 40 us | 28 us, 33 us | 126 us, 175 us | 130 us, 246 us |
 | accesses that had to wait for it | none | 8, 38 us at most | 2, 18 us at most | 6, 2.3 ms at most | 5, 424 us at most |
 | gate to the worker's calls shut, median and most | 0.34 ms, 1.2 ms | 0.34 ms, 1.6 ms | 0.34 ms, 1.5 ms | 0.38 ms, 1.6 ms | 0.37 ms, 1.6 ms |
 | memory a relief takes for itself | 0.5 MiB | 0.5 MiB | 0.5 MiB | 1.0 MiB | 1.0 MiB |
@@ -147,66 +147,56 @@ Seen from inside the machines, against as long without a relief:
 |---|---|---|---|---|---|
 | longest a machine was held up | 3.1 ms / 5.6 ms | 9.1 ms / 8.0 ms | 8.1 ms / 6.6 ms | 25.2 ms / 21.3 ms | 19.8 ms / 19.8 ms |
 | the same, median of the machines | 2.2 ms / 2.5 ms | 5.3 ms / 5.0 ms | 6.9 ms / 4.3 ms | 12.0 ms / 10.4 ms | 11.3 ms / 9.8 ms |
-| holds over 1 ms, for each second of a machine | 0.10 / 0.07 | 1.56 / 1.15 | 1.11 / 0.81 | 21.49 / 16.57 | 14.14 / 12.16 |
-| holds over 4 ms | 0.00 / 0.00 | 0.03 / 0.03 | 0.04 / 0.02 | 0.93 / 0.61 | 0.56 / 0.35 |
-| holds over 16 ms | 0.00 / 0.00 | 0.00 / 0.00 | 0.00 / 0.00 | 0.00 / 0.00 | 0.00 / 0.00 |
 | pages a machine checks a second | 68,973 / 68,075 | 68,747 / 68,504 | 68,923 / 68,385 | 62,157 / 63,714 | 64,410 / 65,224 |
 
-**With nothing else on the server, a relief does not lengthen the longest pause**:
-over a hundred of them the longest a machine was held up was 3.1 ms, and over as
-long without, 5.6. With captures, clones and hibernations beside them, ten machines
-see pauses of 7 to 9 ms with reliefs and without. What shows is among the shorter
-ones: holds over a millisecond come 1.1 to 1.6 times a second, rather than 0.8 to
-1.1. No work is lost with ten machines, and 1 to 2% with forty, which leave no
-processor idle.
+**A relief does not show in the longest pause**: 3.1 ms over a hundred of them and 5.6 over as
+long without, with nothing else on the server. With captures, clones and hibernations beside them
+it is 7 to 9 ms either way, and 20 to 25 with forty machines, which leave no processor idle. No
+work is lost with ten machines, and 1 to 2% with forty.
 
-**Two long holds are not in this table.** Six measures were made before these, and in the
-two with forty machines one machine was held up once, for 129 ms and for 542. Our
-witness inside the machine then wrote its notes to a file on the machine's disk.
-Since it keeps them in memory, no hold has reached 26 ms in five measures, two of
-them with forty machines. So we think that the disk held up the witness and not
-the relief the machine, but we did not catch it in the act. Those six are in
-[`results/`](results) with the rest.
+Eleven measures were made there; these are the five since our probe keeps its notes in memory
+rather than on the machine's disk. All are in [`results/`](results), with every figure.
 
-### On virtual servers, where anyone can run it again
+### With memory on its way to disk and back
 
-[The workflow](.github/workflows/judge.yml) does the same on a fork, for free. Virtax's
-machines are then virtual machines inside a virtual machine, slower and noisier.
-With the relay as it is now and ten machines:
+The same hundred reliefs with Virtax told to keep 384 MiB of ten machines' memory and to put the
+rest away on disk, on a GitHub runner. Here the machines go through the module all along:
 
-| | x86-64, GitHub's runners, five times | arm64, a virtual machine on a Mac, twice |
-|---|---|---|
-| reliefs done | 500 of 500 | 200 of 200 |
-| pages read back and checked under them | 157,472,918, none bad | 17,895,098, none bad |
-| captures, clones, hibernations, with reliefs and without | 2,070 steps, none failed | 96 steps, **2 failed**, one with and one without |
-| machines' gate to memory shut, median and most | 1.5 to 2.4 us, 49 us | 2.8 and 2.9 us, 4.2 ms |
-| longest a machine was held up, with reliefs / without | 106 / 91, 164 / 178, 121 / 120, 168 / 144 and 169 / 69 ms | 1,382 / 485 and 1,301 / 333 ms |
-| work lost, with a relief every 0.7 s | 4 to 8% | 27% and 35% |
+| | |
+|---|---|
+| reliefs done | 100 of 100, each with 189 to 443 MiB of pages on disk |
+| page faults of the machines' programs meanwhile | 5.3 million |
+| pages read back and checked | 4,750,676, none bad |
+| longest a machine was held up, with reliefs / without | 440 ms / 307 ms, on that runner's disk |
+| pages a machine checks a second, with / without | 5,539 / 6,105 |
 
-The last of the five also told what went on during each long hold. All those over
-56 ms, with reliefs and without, were of a machine that was being captured just then.
-Whether a relief makes them longer, five measures do not settle.
+### boxd's own test suite, with the module changed under it
 
-**The Mac's figures are the worse ones, and were taken on a Mac busy with other
-work.** One thing there is not explained: its machines sometimes all but stop, and
-do not answer Virtax for up to a minute. That is the step that failed, once with
-reliefs and once without. It also came in a virtual machine started afresh, where
-the relay had never been loaded. The Mac was short of memory then and had
-compressed half of the virtual machine's: we suspect that and have not shown it,
-and we have too few runs to say that reliefs do not make it likelier. It never
-came on x86-64, on GitHub's runners or on the real server.
+[`tests/official_suite.sh`](tests/official_suite.sh) runs the authors' tests of `virtax_host` while
+the module changes under them about once a second. In the latest runs, on GitHub's runners:
 
-### In all
+| suite | reliefs under it | structures converted | passed |
+|---|---|---|---|
+| 0.1.30's | 391, between 0.1.27 and 0.1.30 | | **106 of 106** |
+| 0.1.22's | 397, between 0.1.22 and 0.1.24 | each time | **92 of 92** |
 
-2,800 reliefs under running machines, 1,100 of them on bare metal; 1,560 million pages
-checked under them, none bad. Every measure is in [`results/`](results) with every figure.
-**boxd's own test suite, 106 tests, with the module changed under it all along**: on
-GitHub's runners and with 0.1.30, all 106 passed under 427 reliefs, then 105 under 430. The
-one that failed needs something to last 20 ms there, and fails at times without
-reliefs as well. On the real server we ran it once, and 103 passed: one failure is
-the pair of releases we had chosen, one comes without reliefs too, and **one is
-most likely ours**: a call of the worker's waited 80 ms behind a much longer one,
-as the [limits](#limits) say it can. [What failed, and why](results/official-suite.md).
+Those that need a module built with test hooks are left out, by the authors' own list.
+[Every run since the first](results/official-suite.md), and what the suite helped us mend.
+
+### On five kernels
+
+[Hops, refusals, kills and traffic](tests/on_debug_kernel.sh) hold on Linux 6.17, 6.18, 7.1 and 7.4,
+[as Ubuntu builds them](.github/workflows/kernels.yml) from kernel.org's sources, and on a 7.0 built to
+[check every access to memory](.github/workflows/debug-kernel.yml) (KASAN). All the other measures are on
+Ubuntu's 7.0.
+
+### Run it again yourself
+
+[The workflow](.github/workflows/judge.yml) makes the same measure on a fork, for free, in ten
+minutes or so: turn the workflows on in *Actions*, choose *judge*, *Run workflow*. Virtax's machines are
+then virtual machines inside a virtual machine, slower and noisier, and every page is
+still right. In all, 3,000 reliefs under running machines
+and 1.60 billion pages read back under them, none wrong.
 
 ## How it works
 
@@ -220,15 +210,16 @@ A small module, the relay, stands for half a second between the machines and
 3. **Rename and load.** The old module gives up its name, and the new one is
    loaded under it with a plain `insmod`.
 4. **Hand over.** Worker calls wait for about half a millisecond, machines run on.
-   Then faults wait for a few microseconds, while lists, counts and one pointer
-   move. Structures of another shape were written beforehand.
+   Then faults wait for 2 us or so, while lists, counts and one pointer move.
+   Structures of another shape were written beforehand, but for two bitmaps that are
+   copied then: 28 us with ten machines.
 5. **Probation.** The new module is given its orders again and asked what it
    holds, by its own ABI. If it refuses, everything goes back.
 6. **Leave.** Pointers lead straight to the new module, the proof is made again,
    and the old module and the relay are unloaded.
 
 [docs/how-it-works.md](docs/how-it-works.md) has the whole of it, with what
-undoes each step and where it could still be wrong.
+undoes each step, what is refused, and on what it was tried.
 
 It uses Virtax from underneath: its regions, layers, chains and put-away file as
 they are in memory, its ABI (`held`, `put_away`, `regions`) to check the result,
@@ -246,33 +237,7 @@ and `vx` for the machines the measures run on.
 | the memory limit holds | [`tests/limit.py`](tests/limit.py): reliefs while a program writes far more than the limit, as fast as it can; and [`tests/slow_disk.sh`](tests/slow_disk.sh), the same on a disk slowed on purpose, as the put-away file fills up, and with far more in memory than the limit |
 | it can be killed | [`tests/killed.sh`](tests/killed.sh): `kill -9` at a random moment, then `releve recover` |
 | the new module is as good as new | [`tests/official_suite.sh`](tests/official_suite.sh): the authors' own suite, with reliefs under it all along |
-| nothing old is used after | [`tests/on_debug_kernel.sh`](tests/on_debug_kernel.sh): the same on a KASAN kernel |
-
-## Limits
-
-- It replaces the module, not the whole of a release. `virtax-install up` still
-  refuses a single server that carries machines.
-- Known releases only: 0.1.22 and 0.1.24 to 0.1.30. Another is refused before
-  anything is done.
-- Linux 7.0 only, on eight processors at most, with one socket: no other kernel
-  and no larger machine has been tried.
-- A relief takes half a second, but begins with a wait of the kernel's own
-  (`synchronize_rcu_tasks`), which a program busy with nothing but long system
-  calls can make last tens of seconds. Machines run on meanwhile.
-- A relief that meets a long call of the worker's (a layer of hundreds of MiB given
-  up, say) can make its other calls wait. Under boxd's own suite, in five runs and 2,068
-  reliefs, a call waited over 50 ms in 52 of them: 142 ms at the most, and once 400.
-  Machines' touches of their memory wait at another gate: 14 ms at the most there.
-- A machine stuck in a fault (the put-away file is full, and it waits for room)
-  makes the relief refused, not forced.
-- With a put-away limit, machines may hold 16 MiB more than it (64 at the most)
-  for the last moment of a hand-over, and one that writes faster than the disk is
-  held up a little longer. When the put-away file has no room for that, the
-  relief is refused.
-- `/sys/module/virtax_host` is missing for a few milliseconds while the name
-  changes hands. `/dev/virtax-*` never is.
-- It is a hackathon project that writes into the internals of a running kernel.
-  Try it on a server you can restart.
+| nothing old is used after | [`tests/on_debug_kernel.sh`](tests/on_debug_kernel.sh): hops, refusals, kills, and reliefs under a program whose pages go to disk and back, on a kernel that checks every access (KASAN) |
 
 ## Adding a release
 

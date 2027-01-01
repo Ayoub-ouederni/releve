@@ -137,8 +137,8 @@ gives up and reopens by itself after a bounded time. Then:
 
 Only one thing done with the machines' gate shut grows with their memory:
 between 0.1.22 and the others, two bitmaps are copied, 64 MiB for each TiB the
-machines map. The few microseconds measured are with 2.5 GiB of machines; with a
-TiB, that copy alone would take milliseconds.
+machines map. On the real server the gate is shut 2 to 3 us without that copy, 28 us with it for
+2.5 GiB of machines, and 126 to 130 for 10 GiB: some 13 ms for each TiB, at that rate.
 
 Pages, layers and the slots of the put-away file are not copied, not even
 visited: they change owner where they are. That is why a frozen layer shared by
@@ -199,45 +199,45 @@ hooks are moved, with none of the others but the first.
 | a new module that is not as its release is known to be | hand over | the new module is unloaded |
 | the new module does not accept the state | probation | handed back, unloaded |
 
-The second needs a word. While the gate waits for a long call to end, and while a
-hand-over waits for what is on its way to the put-away file, the worker's other
-calls wait too. We had written 0.1 s at the most, and the logs of boxd's suite say
-otherwise: in five runs with 2,068 reliefs, a call waited over 50 ms in 52 of them.
-The longest were 142, 135 and 132 ms, and one of 400, which we have not
-explained. The suite gives up layers of 512 MiB while it is relieved twice a second
-or so; in the measures with machines, the gate was shut 2.1 ms at the most on the real
-server. Machines do not pass by this gate to touch their memory.
+While the calls' gate waits for a long call to end, and while a hand-over waits for what is on its
+way to the put-away file, the worker's other calls wait too. In the measures with machines on the
+real server that gate was shut 2.1 ms at the most. Under boxd's own suite, which gives up layers of
+512 MiB while it is relieved twice a second or so, a call waited over 50 ms in 58 of 2,856 reliefs,
+142 ms at the most and once 400. Machines do not pass by this gate to touch their memory.
+
+A machine stuck in a fault, because the put-away file is full and it waits for room, makes the relief
+refused rather than forced.
+
+A relief begins with a wait of the kernel's own (`synchronize_rcu_tasks`), which a program busy with
+nothing but long system calls can make last tens of seconds. Machines run on meanwhile.
 
 The last one happens for real. 0.1.27 accepts a put-away limit of a single page,
 with which no machine can go on (upstream #3071), and 0.1.28 rightly refuses it.
 A host in that state cannot be handed to 0.1.28. The new module says so once it
-already has the machines, and they go back before the worker's calls go on. (The
-tool used to ask after, and could then turn a put-away on again that the worker
-had just turned off. The authors' own suite showed it.)
+already has the machines, and they go back before the worker's calls go on.
 [`tests/real_refusal.sh`](../tests/real_refusal.sh) does exactly that.
 
-## Where it could still be wrong
+## What it was tried on, and what to know
 
-- **A leaf function interrupted on arm64.** The proof reads the registers saved
-  by the interrupt as well as the stack. This is covered by the kill and soak
-  tests, not by an argument for every compiler.
-- **A kernel with lockdep** ties lock classes to addresses in the module that
-  made the lock. Once that module is gone, lockdep says so once and turns itself
-  off. Distribution kernels do not have it.
-- **Kernels.** Tried on Linux 7.0 (Ubuntu's, x86-64 and arm64, and one built with
-  KASAN) and nothing else. It needs `CONFIG_KALLSYMS_ALL`, and does not build
-  without. PREEMPT_RT, more than one NUMA node and more than eight processors have
-  not been tried.
-- **`/sys/module/virtax_host` is missing** for the few milliseconds between the
-  old module giving up its name and the new one taking it. `/dev/virtax-*` never
-  is.
-- **The put-away limit is raised** by 16 MiB for the end of the hand-over, and up
-  to 64 when a machine's fault is long to end. A machine that writes faster than
-  the disk pays for what it was let write: it is held up until that is put away.
-  On a disk slowed to 60 MiB a second, the longest it went without a page written
-  was 85 ms with reliefs and 43 without; on one slowed to 24 MiB a second, where
-  each relief had to try again, 319 ms and 307. The most seen: 831 ms with and
-  226 without on the real server's SSDs, with 40 ms added to each write, and 1,041
-  and 434 on a GitHub runner's disk, with 5. The disk was busy all that time: with
-  nothing on its way there, 41 ms at the most. Calls wait for the writes under
-  way, 8 MiB at the most.
+- **Kernels.** Linux 7.0 (Ubuntu's, x86-64 and arm64, and one built with KASAN), and
+  6.17, 6.18, 7.1 and 7.4 (Ubuntu's builds of kernel.org's, x86-64). It needs `CONFIG_KALLSYMS_ALL`, and does not build without.
+- **Machines.** x86-64 and arm64, up to eight processors on one socket, up to forty machines.
+- **Lockdep** ties lock classes to addresses in the module that made the lock. Once that module is
+  gone, lockdep says so once and turns itself off. Distribution kernels do not have it.
+- **`/sys/module/virtax_host`** is missing for the few milliseconds between the old module giving
+  up its name and the new one taking it. `/dev/virtax-*` never is.
+- **The put-away limit** is raised by 16 MiB for the end of the hand-over, and up to 64 when a
+  machine's fault is long to end. A machine that writes faster than the disk is then held up until
+  that is put away: 85 ms at the most on a disk slowed to 60 MiB a second, and 43 without reliefs; with
+  milliseconds added to every write, up to a second, and 0.4 without. With nothing on its way to the
+  disk, 41 ms at the most.
+- **On arm64** the proof reads the registers saved by an interrupt as well as the stack, for a leaf
+  function interrupted there.
+
+## Related work
+
+Replacing a module's `vm_ops` and file operations under running machines is also what
+[Vmem](https://arxiv.org/abs/2511.09961) does, for a module designed for it. On changing a kernel's
+running state: [Swift et al.](https://pages.cs.wisc.edu/~swift/papers/live-update.pdf),
+[Plugsched](https://github.com/aliyun/plugsched), livepatch, and the
+[Live Update Orchestrator](https://docs.kernel.org/core-api/liveupdate.html).

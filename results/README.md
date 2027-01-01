@@ -39,5 +39,39 @@ disk, and since then in memory: the two longest holds on bare metal are from bef
 | **[2027-01-01 10:20](nested-x86_64-2027-01-01T1020.json)** | x86-64, GitHub runner | 10 | b8674f1 | 35,807,376 | 0 | 450, 0 / 0 | 169 / 69 | 7% |
 | **[2027-01-01 10:23](metal-x86_64-2027-01-01T1023.json)** | **x86-64, bare metal** | 40 | b8674f1 | 230,311,446 | 0 | 342, 0 / 0 | 20 / 20 | 1% |
 | **[2027-01-01 10:27](metal-x86_64-2027-01-01T1027.json)** | **x86-64, bare metal** | 10 | b8674f1 | 41,444,960 | 0 | 261, 0 / 0 | 8 / 7 | none |
+| **[2027-01-01 14:41](nested-x86_64-2027-01-01T1441.json)** | x86-64, GitHub runner | 10 | b8674f1 | 33,408,460 | 0 | 396, 0 / 0 | 101 / 77 | 8% |
+| **[2027-01-01 14:42](nested-x86_64-2027-01-01T1442.json)** | x86-64, GitHub runner, 384 MiB in memory and the rest on disk | 10 | b8674f1 | 4,750,676 | 0 | 63, 0 / 0 | 440 / 307 | 9% |
 
 The authors' own test suite, with reliefs under it: [official-suite.md](official-suite.md).
+
+## Notes
+
+**What these machines do.** Each has 256 MiB, and its witness goes over the same 96 again and
+again. Most of what it touches is mapped already, and such a touch never comes to the module,
+relief or not: in the 1,100 reliefs on the real server, 42 touches met the shut gate. So the
+tables of the real server tell how little a relief takes from a machine at work in its own memory. Where touches do go
+to the module all along is [`tests/limit.py`](../tests/limit.py), and the measure of 14:42, where Virtax
+keeps 384 MiB of ten machines' memory and puts the rest on disk: 5.3 million page faults under its
+hundred reliefs, 1,298 of which waited at the gate, 39 ms at the most.
+
+**The shorter holds.** On the real server, holds over a millisecond come 1.1 to 1.6 times a
+second with reliefs and ten machines, rather than 0.8 to 1.1. With forty, holds over 4 ms are
+half as many again.
+
+**Two long holds on the real server.** In the first two measures with forty machines, one machine
+was held up once, for 129 ms and for 542. No relief was under way during the one of 542, and a
+machine was being hibernated; of the other we did not note it. The witness then wrote its notes to a
+file on the machine's disk. Since it keeps them in memory, no hold has reached 26 ms in five
+measures, two of them with forty machines. So we think that the disk held up the witness.
+
+**GitHub's runners.** The machines are virtual machines inside a virtual machine. The measure of
+10:20 also told what went on during each long hold. All those over 56 ms, with reliefs and
+without, were of a machine that was being captured just then.
+
+**The Mac.** Its figures are the worse ones, and were taken on a Mac busy with other work. One
+thing there is not explained: its machines sometimes all but stop, and do not answer Virtax for
+up to a minute. That is the step that failed, once with reliefs and once without. It also came in
+a virtual machine started afresh, where the relay had never been loaded. The Mac was short of
+memory then and had compressed half of the virtual machine's: we suspect that and have not shown
+it, and we have too few runs to say that reliefs do not make it likelier. It never came on
+x86-64, on GitHub's runners or on the real server.
