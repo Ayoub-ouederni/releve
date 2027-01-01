@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: GPL-2.0
 """The put-away limit through reliefs, with a program that writes as fast as it can.
 
-usage: limit.py DIRECTORY MODULE.ko MODULE.ko [slow]    (slow: `kept`, `filling`, `lowered`, for slow_disk.sh)
+usage: limit.py DIRECTORY MODULE.ko MODULE.ko [slow|kept]    (slow: `kept`, `filling`, `lowered`, for slow_disk.sh;
+                                                            kept: that alone, and no times, for on_debug_kernel.sh)
 
 For a host without machines: it gives the module put-away orders of its own,
 with files in DIRECTORY (on a disk), and leaves it with none.
@@ -192,7 +193,8 @@ def main():
         check("kept: reliefs are done while it writes", not refused and writer.written() > KEEP)
         check("kept: over the limit by a relief's share at the most",
               most <= max(alone, KEEP) + (SHARE if slow else LIFT) + MIB, f"{most // MIB} MiB")
-        check("kept: the writer waits for the disk, and not for a relief", left <= max(2 * idle, 500), f"{left:.0f} ms")
+        if sys.argv[4:] != ["kept"]:     # a kernel that checks everything is too slow to be timed
+            check("kept: the writer waits for the disk, and not for a relief", left <= max(2 * idle, 500), f"{left:.0f} ms")
         check("kept: every page as it was written last", not (wrong := writer.wrong()), f"{len(wrong)} pages")
         writer.region.remove()
         writer = None
@@ -282,6 +284,8 @@ def main():
             lowered()
             return bad
         kept()
+        if sys.argv[4:] == ["kept"]:
+            return bad
 
         order("", releve.NO_LIMIT)
         order(paths[1], KEEP, 48 * MIB)

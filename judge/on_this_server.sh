@@ -6,6 +6,8 @@
 #
 #   usage: on_this_server.sh [what `releve judge` takes...]
 #   VIRTAX_VERSION   the release to install (0.1.30), POOL its disk pool's size (64GiB)
+#   KEEP             the memory machines may hold (384MiB, say): what is over it goes to a
+#                    file of AWAY (4GiB), as Virtax's own put_away does. Left out: no limit
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
 base=https://storage.googleapis.com/virtax-releases version=${VIRTAX_VERSION:-0.1.30}
@@ -31,6 +33,7 @@ if ! systemctl is-active -q virtax-worker.service; then
 		-e "s|^blocks = .*|blocks = [\"$address/32\"]|" -e "s|^addresses = \[.*|addresses = [\"$address\"]|" \
 		-e "s|^outside = .*|outside = \"$card\"|" -e "s|^size = .*|size = \"${POOL:-64GiB}\"|" \
 		-e "s|^version = .*|version = \"$version\"|" cluster.toml
+	[ -z "${KEEP:-}" ] || sed -i "/^outside = /a put_away = { file = \"/var/lib/virtax/put-away\", size = \"${AWAY:-4GiB}\", keep = \"$KEEP\" }" cluster.toml
 	./virtax-install up cluster.toml
 fi
 if ! command -v vx >/dev/null; then

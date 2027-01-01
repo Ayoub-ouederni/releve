@@ -18,6 +18,7 @@ relay measured itself: how long an access to memory waited at its gate.
 """
 import concurrent.futures
 import datetime
+import glob
 import json
 import os
 import random
@@ -280,6 +281,22 @@ def host():
             "bare_metal": virtual in ("", "none"), "virtualization": virtual or "none"}
 
 
+def faults():
+    """The page faults of each program that runs a machine, since it began: all of them, and those that waited for a disk."""
+    seen = {}
+    for name in glob.glob("/proc/[0-9]*/task/*/comm"):
+        try:
+            with open(name) as file:
+                if not file.read().startswith("virtax-cpu-0"):
+                    continue
+            with open(f"/proc/{name.split('/')[2]}/stat") as file:
+                minor, _, major = file.read().rpartition(")")[2].split()[7:10]
+            seen[name.split("/")[2]] = int(minor) + int(major), int(major)
+        except OSError:
+            pass
+    return seen
+
+
 def meminfo():
     with open("/proc/meminfo") as file:
         return {name: int(kib) // 1024 for name, kib in re.findall(r"^(\w+):\s*(\d+)", file.read(), re.M)}
@@ -366,6 +383,7 @@ def judge(count, swaps, modules, memory, seed, out, alone=False, say=lambda text
         say(f"{swaps} reliefs one after another in {rounds} spells, and as long without any, "
             + ("and nothing else" if alone else "with life beside them"))
         done, refused, reliefs, looks, holds, each = [], [], [], {"with": [], "without": []}, {"with": [], "without": []}, []
+        faulted = {"with": [], "without": []}
         began_at = time.time()
         now = began["loaded"]["build_id"]
         life = Life(machines)
@@ -374,7 +392,7 @@ def judge(count, swaps, modules, memory, seed, out, alone=False, say=lambda text
         look = machines.witnesses()
         for at in range(rounds):
             for kind in ("with", "without") if at % 2 == 0 else ("without", "with"):
-                since = time.monotonic()
+                since, touched = time.monotonic(), faults()
                 if kind == "without":
                     time.sleep(reliefs[-1][1] - reliefs[-1][0])
                 else:
@@ -390,6 +408,8 @@ def judge(count, swaps, modules, memory, seed, out, alone=False, say=lambda text
                             now = status()["loaded"]["build_id"]
                     reliefs.append((since, time.monotonic()))
                     say(f"   {len(done) + len(refused)} asked for, {len(done)} done, {len(refused)} refused")
+                faulted[kind] += [(now_ - was, major - major_was) for one, (now_, major) in faults().items()
+                                  for was, major_was in [touched.get(one, (now_, major))]]
                 before, look = look, machines.witnesses()
                 holds[kind] += long_holds(before, look)
                 looks[kind].append(between(before, look))
@@ -434,9 +454,13 @@ def judge(count, swaps, modules, memory, seed, out, alone=False, say=lambda text
                          "longest_ms": round(max((one["gates"]["call_longest_ns"] for one in done), default=0) / 1e6, 2)},
         "settled_first": settled, "reads_tried_again": machines.unanswered, "with": spell(looks["with"]), "without": spell(looks["without"]), "life": lived,
         "holds_over_16_ms": {kind: {"how_many": len(found), "longest": found[:100]} for kind, found in holds.items()},
+        # Touches that went to the module, and not to a page already mapped: of all machines, and those that waited for a disk.
+        "faults": {kind: {"all": sum(all_ for all_, _ in found), "major": sum(major for _, major in found)} for kind, found in faulted.items()},
         "memory_mib": {"held_for_machines": holding["in_memory"] >> 20, "held_after_reliefs": held_after["in_memory"] >> 20,
                        "free_before_machines": free, "free_with_machines": with_machines, "free_once_they_are_gone": gone,
                        "used_before_machines": used, "used_once_they_are_gone": still_used,
+                       "put_away": {"limit": bool(holding["room"] or holding["put_away"]), "before": holding["put_away"] >> 20,
+                                    "after": held_after["put_away"] >> 20, "at_reliefs": [one["handover"]["pages_away"] >> 8 for one in done]},
                        "a_relief_itself": round(max((one["handover"]["extra_kib"] for one in done), default=0) / 1024, 1)},
         "kernel_wrong": sorted(wrong_taints() - taints), "ended": status()})
     os.makedirs(out, exist_ok=True)
@@ -471,6 +495,9 @@ def report(result):
         *(f"  the host without machines, {who:8} {memory['used_before_machines'][who]} MiB before, {memory['used_once_they_are_gone'][who]} MiB after"
           for who in ("kernel", "programs")),
         f"  pages read back and checked        {with_['pages_checked']:,}, {with_['bad_pages']} bad",
+        f"  touches that went to the module    {result['faults']['with']['all']:,} under reliefs, {result['faults']['without']['all']:,} without",
+        *([f"  memory on disk meanwhile           {min(memory['put_away']['at_reliefs'], default=0)} to {max(memory['put_away']['at_reliefs'], default=0)} MiB"]
+          if memory["put_away"]["limit"] else []),
         f"  captures, clones, hibernations...  {lived['steps']} steps under reliefs, {len(lived['failed'])} failed",
         f"  kernel warnings                    {', '.join(result['kernel_wrong']) or 'none'}"]
     if swaps["done"]:

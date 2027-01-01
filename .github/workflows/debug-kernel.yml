@@ -45,5 +45,6 @@ jobs:
       - name: On that kernel
         run: |
           export PATH=$HOME/vng/bin:$PATH
-          vng --run ~/linux/arch/x86/boot/bzImage --user root --cpus 4 --memory 6G --rwdir=$GITHUB_WORKSPACE -- "cd $GITHUB_WORKSPACE && tests/on_debug_kernel.sh" 2>&1 </dev/null | tee said
+          truncate -s 2G ~/disk && mkfs.ext4 -q ~/disk
+          vng --disk ~/disk --run ~/linux/arch/x86/boot/bzImage --user root --cpus 4 --memory 6G --rwdir=$GITHUB_WORKSPACE -- "cd $GITHUB_WORKSPACE && tests/on_debug_kernel.sh" 2>&1 </dev/null | tee said
           grep -q '^== everything held' said

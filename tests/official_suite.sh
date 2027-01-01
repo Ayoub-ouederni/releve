@@ -9,6 +9,8 @@
 #
 # Their tests that need a module built with their test hooks are left out, by
 # their own list. Building takes Rust 1.100 and Zig 0.17.1 in the PATH.
+# SUITE is the release whose tests they are: 0.1.30, or 0.1.22 for reliefs between
+# 0.1.22 and 0.1.24, which convert every structure each time.
 #
 # Two of their tests ask something of the machine: at least four threads, even
 # on two processors, and mappings of /dev that may be made executable, which
@@ -17,7 +19,7 @@
 # One of them that fails may leave its program waiting for ever: they get
 # twenty-five minutes, more than twice what they take.
 cd "$(dirname "$0")/.." || exit 1
-version=0.1.30 source=$PWD/modules/source target=$PWD/modules/target
+version=${SUITE:-0.1.30} source=$PWD/modules/source target=$PWD/modules/target
 suite=$PWD/modules/memory-suite
 case $1 in
 build)
@@ -52,6 +54,6 @@ done
 wait $tests
 rm -rf "$scratch"
 echo "$how reliefs: $(grep '^test result' "$log" | tail -1); $swaps done, $refused refused"
-grep -q '^test result.* 29 filtered out' "$log" || { echo "they did not end. The last was:"; grep '^test ' "$log" | tail -1 | cut -c1-200; exit 1; }
+grep -q "^test result.* $((${#skips[@]} / 2)) filtered out" "$log" || { echo "they did not end. The last was:"; grep '^test ' "$log" | tail -1 | cut -c1-200; exit 1; }
 grep -B400 '^failures:' "$log" >/dev/null && sed -n '/^failures:$/,/^test result/p' "$log" | grep '^    ' | sort -u
 true

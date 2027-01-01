@@ -11,6 +11,12 @@ on:
 concurrency: { group: "${{ github.workflow }}", cancel-in-progress: true }
 jobs:
   judge:
+    strategy:
+      fail-fast: false
+      matrix:
+        # Without a limit, and with one that keeps part of the machines' memory on disk all along.
+        keep: ["", 384MiB]
+    name: judge${{ matrix.keep && format(', {0} in memory and the rest on disk', matrix.keep) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -21,11 +27,12 @@ jobs:
         run: judge/on_this_server.sh --machines ${{ inputs.machines || '10' }} --swaps ${{ inputs.swaps || '100' }}
         env:
           POOL: 20GiB
+          KEEP: ${{ matrix.keep }}
       - name: What the kernel said
         if: always()
         run: sudo dmesg | grep -vE "audit|apparmor" | tail -40
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: results
+          name: results${{ matrix.keep && '-on-disk' }}
           path: results/
