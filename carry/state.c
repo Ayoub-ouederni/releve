@@ -242,10 +242,22 @@ static void carry_hold_back(struct carry_work *work)
 	smp_store_release(failed_at, work->told_failed_at);
 }
 
-/* Takes the brake off, unless a write did fail meanwhile. */
+/* Has every fault that waits for room under the limit look again: it would for a second at the most, or until told. */
+static void carry_wake_writers(struct carry_engine *engine)
+{
+	atomic64_inc(engine->variable[CARRY_virtax_away_generation]);
+	wake_up_all(engine->variable[CARRY_virtax_away_room_queue]);
+}
+
+/*
+ * Takes the brake off, unless a write did fail meanwhile. Whoever waits for
+ * room is told: it puts pages away itself, where the module's own thread
+ * rests for half a second after what it took for a failed write.
+ */
 static void carry_let_leave(struct carry_work *work)
 {
 	cmpxchg(&carry_the(work->from, Away_failed_at, u64), work->told_failed_at, work->failed_at);
+	carry_wake_writers(work->from);
 }
 
 /*
@@ -253,7 +265,10 @@ static void carry_let_leave(struct carry_work *work)
  * go of, and for the module's own thread to be back asleep. No other page
  * leaves meanwhile (carry_hold_back), so it lasts as long as the disk takes
  * for those: two batches of 4 MiB at the most. Calls wait; a tenth of a second
- * at first, and twice as long each time it is tried again.
+ * at first, and twice as long each time it is tried again. Machines may write
+ * what they might have without a relief, and no more: the limit is lifted only
+ * after (carry_lift_limit), so that a disk too slow for this costs them nothing
+ * to pay for.
  */
 static u32 carry_settle_ms = 100;
 
@@ -277,8 +292,6 @@ static int carry_settle(struct carry_work *work)
 			return error;
 		}
 		carry_hold_back(work);
-		atomic64_inc(from->variable[CARRY_virtax_away_generation]);
-		wake_up_all(from->variable[CARRY_virtax_away_room_queue]);
 		atomic_set(from->variable[CARRY_virtax_away_flushing], 1);
 		wake_up(from->variable[CARRY_virtax_away_work_queue]);
 		usleep_range(100, 300);
@@ -306,9 +319,9 @@ static int carry_settle(struct carry_work *work)
 #define CARRY_LEAST_PAGES (SZ_4M >> PAGE_SHIFT)
 
 /*
- * Lifts the limit on memory for the time a hand-over takes: nothing is put
- * away meanwhile, and a fault that waits for room under the limit would wait
- * inside the module. Never by more than the file has room for, or what is held
+ * Lifts the limit on memory for the end of a hand-over: nothing is put away
+ * meanwhile, and a fault that waits for room under the limit would wait inside
+ * the module. Never by more than the file has room for, or what is held
  * over the limit could not be put away after.
  */
 static int carry_lift_limit(struct carry_work *work)
@@ -328,6 +341,7 @@ static int carry_lift_limit(struct carry_work *work)
 	if (held + CARRY_LEAST_PAGES > highest)
 		return carry_not(work, -EAGAIN, "the machines hold more than they may, not put away yet");
 	smp_store_release(&carry_the(from, Away_keep, u64), min(held + CARRY_SPARE_PAGES, highest));
+	carry_wake_writers(from);
 	return 0;
 }
 
@@ -596,9 +610,9 @@ static int carry_pass_once(struct carry_work *work, u32 fail_at, u32 patience_us
 	work->heads = NULL;
 	told->memories = told->regions = told->layers = told->reshaped = 0;
 	told->bitmap_bytes = 0;
-	error = carry_lift_limit(work);
+	error = fail_at == 1 ? carry_not(work, -EIO, "stopped on purpose at step 1") : carry_settle(work);
 	if (!error)
-		error = fail_at == 1 ? carry_not(work, -EIO, "stopped on purpose at step 1") : carry_settle(work);
+		error = carry_lift_limit(work);
 	if (error)
 		goto out;
 

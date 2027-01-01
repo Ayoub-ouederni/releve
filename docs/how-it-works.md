@@ -118,9 +118,10 @@ gives up and reopens by itself after a bounded time. Then:
    up nobody else. Nothing more leaves for the put-away file, by a brake the
    module already has: after a write that failed it puts nothing away for a
    second, and it is told that one just did. What is on its way there is waited
-   for, so that no page is between memory and disk. The put-away limit is raised
-   meanwhile, by 16 MiB and never by more than the file has room for, so that no
-   machine waits for room inside the module.
+   for, so that no page is between memory and disk. Then the put-away limit is
+   raised, by 16 MiB and never by more than the file has room for, so that no
+   machine waits for room inside the module. In that order: a disk too slow for
+   the first try then costs the machines nothing to pay for.
 2. Everything the module holds is walked and checked against the layout its
    release is known to have. Were the layout another, this would not add up, and
    the relief is refused.
@@ -219,9 +220,10 @@ had just turned off. The authors' own suite showed it.)
 - **`/sys/module/virtax_host` is missing** for the few milliseconds between the
   old module giving up its name and the new one taking it. `/dev/virtax-*` never
   is.
-- **The put-away limit is raised** by 16 MiB while the calls' gate is closed,
-  and up to 64 when a try has to be made again. A machine that writes faster than
-  the disk pays for it: it is held up until what it was let write is put away. On
-  a disk that took 60 MiB a second, the longest it went without a page written
-  was 170 ms with a relief and 45 without. Calls wait for the writes under way,
-  8 MiB at the most.
+- **The put-away limit is raised** by 16 MiB for the end of the hand-over, and up
+  to 64 when a machine's fault is long to end. A machine that writes faster than
+  the disk pays for what it was let write: it is held up until that is put away.
+  On a disk slowed to 60 MiB a second, the longest it went without a page written
+  was 85 ms with reliefs and 43 without; on one slowed to 24 MiB a second, where
+  each relief had to try again, 319 ms and 307. Calls wait for the writes under
+  way, 8 MiB at the most.

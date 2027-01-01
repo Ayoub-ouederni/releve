@@ -37,7 +37,7 @@ jobs:
       - name: The put-away limit, on a slower disk
         run: |
           sudo modprobe dm-delay 2>/dev/null || sudo apt-get install -y -qq linux-modules-extra-$(uname -r) >/dev/null
-          for ms in 5 40; do sudo tests/slow_disk.sh $ms modules/0.1.27/virtax_host.ko modules/0.1.28/virtax_host.ko || exit 1; done
+          for ms in 5 40 150; do sudo tests/slow_disk.sh $ms modules/0.1.27/virtax_host.ko modules/0.1.28/virtax_host.ko || exit 1; done
       - name: Mistakes made on purpose are seen
         run: sudo tests/blind.sh modules/0.1.22/virtax_host.ko modules/0.1.28/virtax_host.ko
       - name: What the kernel said

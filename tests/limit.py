@@ -8,7 +8,9 @@ For a host without machines: it gives the module put-away orders of its own,
 with files in DIRECTORY (on a disk), and leaves it with none.
 
     kept      reliefs while memory pours into the put-away file: what is held
-              goes over the limit by no more than a relief may lift it
+              goes over the limit by no more than a relief may lift it; and on a
+              slowed disk, where a relief may have to try again, the writer
+              never waits much longer than the disk makes it wait anyway
     full      the file full and the writer waiting for room: the relief is
               refused, and nothing is held over the limit
     idle      the file full, the memory too, and nobody writing: refused as well,
@@ -77,27 +79,31 @@ class Writer:
 
 
 class Watch(threading.Thread):
-    """The most memory the module says it holds, asked all the time."""
+    """The most memory the module says it holds, asked all the time, and the longest the writer went without a page."""
 
-    def __init__(self):
+    def __init__(self, writer=None):
         super().__init__(daemon=True)
-        self.module, self.most, self.over = releve.Module(), 0, False
+        self.module, self.writer, self.most, self.longest, self.over = releve.Module(), writer, 0, 0, False
         self.start()
 
     def run(self):
+        seen, since = None, time.monotonic()
         while not self.over:
             self.most = max(self.most, self.module.held()["in_memory"] // PAGE)
+            if self.writer and (now := self.writer.written()) != seen:
+                self.longest = max(self.longest, time.monotonic() - since)
+                seen, since = now, time.monotonic()
             time.sleep(0.0005)
 
     def since(self):
-        most, self.most = self.most, 0
-        return most
+        was, self.most, self.longest = (self.most, self.longest * 1000), 0, 0
+        return was
 
     def end(self):
         self.over = True
         self.join()
         self.module.close()
-        return self.most
+        return self.since()
 
 
 def main():
@@ -151,16 +157,19 @@ def main():
         nonlocal writer
         order(paths[0], KEEP, 768 * MIB)
         writer = Writer(control, 512 * MIB, 1000)
-        watch = Watch()
+        watch = Watch(writer)
         time.sleep(2)
-        alone = watch.since()
+        alone, rests = watch.since()
         refused = [why for why in (relief() for _ in range(8)) if why]
-        most = watch.end()
+        most, longest = watch.end()
         writer.end(now=True)
         print(f"      {writer.written() // MIB} MiB written, 8 reliefs, {len(refused)} refused {refused[:1] or ''}")
         print(f"      held at most {alone // MIB} MiB without a relief and {most // MIB} with them; the limit is {KEEP // MIB}")
+        print(f"      the writer waited {rests:.0f} ms at most without a relief and {longest:.0f} with them")
         check("kept: reliefs are done while it writes", not refused and writer.written() > KEEP)
         check("kept: over the limit by a relief's share at the most", most <= max(alone, KEEP) + LIFT + MIB, f"{most // MIB} MiB")
+        if slow:
+            check("kept: the writer waits for the disk, and not for a relief", longest <= 2 * rests + 250, f"{longest:.0f} ms")
         check("kept: every page as it was written last", not (wrong := writer.wrong()), f"{len(wrong)} pages")
         writer.region.remove()
         writer = None
@@ -193,9 +202,9 @@ def main():
               f"then held {', '.join(f'{one / MIB:.1f}' for one in held)} MiB")
         check("filling: nothing over the limit once it is full", max(held) <= KEEP, f"{max(held) / MIB:.1f} MiB")
 
-    writer = None
+    writer, slow = None, sys.argv[4:] == ["slow"]
     try:
-        if sys.argv[4:] == ["slow"]:
+        if slow:
             kept()
             order("", releve.NO_LIMIT)
             filling()
