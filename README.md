@@ -123,55 +123,90 @@ documentation says, then does all of the above.
 
 ## Results
 
-A hundred reliefs under ten running machines, between random releases, on four
-occasions with the relay as it is now. **None of them on bare metal**: Virtax's
-machines are then virtual machines inside a virtual machine, slower and noisier
-than on a server.
+### On a real server
 
-| | x86-64, GitHub runner | the same, a second run | arm64, a virtual machine on a Mac | the same, a second run |
-|---|---|---|---|---|
-| processor | AMD EPYC 9V74, 2 given | Intel Xeon 8573C, 2 given | Apple M5, 4 given | Apple M5, 4 given |
-| reliefs done | 100 of 100 | 100 of 100 | 100 of 100 | 100 of 100 |
-| pages read back and checked under them | 34,162,484, none bad | 28,676,908, none bad | 6,233,756, none bad | 11,661,342, none bad |
-| captures, clones, hibernations meanwhile | 184 steps, none failed | 170 steps, none failed | 16 steps, none failed | 21 steps, **1 failed** |
-| the same, without reliefs | 203 steps, none failed | 190 steps, none failed | 20 steps, none failed | 39 steps, **1 failed** |
-| machines' gate to memory shut, median and most | 1.5 us, 22 us | 2.3 us, 26 us | 2.8 us, 4.2 ms | 2.9 us, 0.7 ms |
-| accesses that had to wait for it | none | 2, 0.01 ms at most | 16, 8.6 ms at most | 3, 2.3 ms at most |
-| gate to the worker's calls shut, median and most | 0.41 ms, 7.5 ms | 0.55 ms, 3.0 ms | 0.76 ms, 83 ms | 0.55 ms, 7.1 ms |
-| memory a relief takes for itself | 0.5 MiB | 0.5 MiB | 0.5 MiB | 0.5 MiB |
+Bare metal: an Intel Xeon E5-1620 v4, 8 processors, 32 GB, rented for the morning
+of 1 January; Ubuntu's Linux 7.0, and Virtax installed as its documentation says,
+by [`judge/on_this_server.sh`](judge/on_this_server.sh). Each column is a hundred
+reliefs, one after another, under machines that never stop:
+
+|  | 10 machines, nothing else | 10 machines | 10 machines | 40 machines | 40 machines |
+|---|---|---|---|---|---|
+| reliefs done | 100 of 100, in 56 s | 100 of 100, in 62 s | 100 of 100, in 60 s | 100 of 100, in 83 s | 100 of 100, in 82 s |
+| pages read back and checked under them | 38,860,080, none bad | 43,067,392, none bad | 41,444,960, none bad | 222,921,708, none bad | 230,311,446, none bad |
+| captures, clones, hibernations meanwhile | none asked for | 194 steps, none failed | 136 steps, none failed | 233 steps, none failed | 162 steps, none failed |
+| the same, without reliefs | none asked for | 166 steps, none failed | 125 steps, none failed | 244 steps, none failed | 180 steps, none failed |
+| machines' gate to memory shut, median and most | 2.3 us, 45 us | 2.3 us, 40 us | 2.2 us, 33 us | 2.8 us, 175 us | 2.7 us, 246 us |
+| accesses that had to wait for it | none | 8, 38 us at most | 2, 18 us at most | 6, 2.3 ms at most | 5, 424 us at most |
+| gate to the worker's calls shut, median and most | 0.34 ms, 1.2 ms | 0.34 ms, 1.6 ms | 0.34 ms, 1.5 ms | 0.38 ms, 1.6 ms | 0.37 ms, 1.6 ms |
+| memory a relief takes for itself | 0.5 MiB | 0.5 MiB | 0.5 MiB | 1.0 MiB | 1.0 MiB |
 
 Seen from inside the machines, against as long without a relief:
 
-| with reliefs / without | x86-64 | second run | arm64 | second run |
-|---|---|---|---|---|
-| longest a machine was held up | 106 ms / 91 ms | 164 ms / 178 ms | 1,382 ms / 485 ms | 1,301 ms / 333 ms |
-| the same, median of the ten machines | 83 ms / 69 ms | 102 ms / 110 ms | 499 ms / 297 ms | 461 ms / 244 ms |
-| holds over 16 ms, for each second of a machine | 0.43 / 0.29 | 0.59 / 0.34 | 10.96 / 10.59 | 4.59 / 2.85 |
-| pages a machine checks a second | 45,647 / 49,536 | 36,688 / 39,025 | 6,401 / 8,805 | 13,909 / 21,562 |
+| with reliefs / without | 10 machines, nothing else | 10 machines | 10 machines | 40 machines | 40 machines |
+|---|---|---|---|---|---|
+| longest a machine was held up | 3.1 ms / 5.6 ms | 9.1 ms / 8.0 ms | 8.1 ms / 6.6 ms | 25.2 ms / 21.3 ms | 19.8 ms / 19.8 ms |
+| the same, median of the machines | 2.2 ms / 2.5 ms | 5.3 ms / 5.0 ms | 6.9 ms / 4.3 ms | 12.0 ms / 10.4 ms | 11.3 ms / 9.8 ms |
+| holds over 1 ms, for each second of a machine | 0.10 / 0.07 | 1.56 / 1.15 | 1.11 / 0.81 | 21.49 / 16.57 | 14.14 / 12.16 |
+| holds over 4 ms | 0.00 / 0.00 | 0.03 / 0.03 | 0.04 / 0.02 | 0.93 / 0.61 | 0.56 / 0.35 |
+| holds over 16 ms | 0.00 / 0.00 | 0.00 / 0.00 | 0.00 / 0.00 | 0.00 / 0.00 | 0.00 / 0.00 |
+| pages a machine checks a second | 68,973 / 68,075 | 68,747 / 68,504 | 68,923 / 68,385 | 62,157 / 63,714 | 64,410 / 65,224 |
 
-A machine here is held up for a tenth of a second and more even with no relief at
-all, and is so somewhat more often with reliefs. We have not told apart what the
-gates do there from the processor time a relief takes. How long the longest pause
-would be on a real server, this does not say. The work lost, 6% and 8% on x86-64,
-27% and 35% on the Mac, is with a relief every 0.7 s or so; nobody would do more
-than one.
+**With nothing else on the server, a relief does not lengthen the longest pause**:
+over a hundred of them the longest a machine was held up was 3.1 ms, and over as
+long without, 5.6. With captures, clones and hibernations beside them, ten machines
+see pauses of 7 to 9 ms with reliefs and without. What shows is among the shorter
+ones: holds over a millisecond come 1.1 to 1.6 times a second, rather than 0.8 to
+1.1. No work is lost with ten machines, and 1 to 2% with forty, which leave no
+processor idle.
+
+**Two long holds are not in this table.** Six measures were made before these, and in the
+two with forty machines one machine was held up once, for 129 ms and for 542. Our
+witness inside the machine then wrote its notes to a file on the machine's disk.
+Since it keeps them in memory, no hold has reached 26 ms in five measures, two of
+them with forty machines. So we think that the disk held up the witness and not
+the relief the machine, but we did not catch it in the act. Those six are in
+[`results/`](results) with the rest.
+
+### On virtual servers, where anyone can run it again
+
+[The workflow](.github/workflows/judge.yml) does the same on a fork, for free. Virtax's
+machines are then virtual machines inside a virtual machine, slower and noisier.
+With the relay as it is now and ten machines:
+
+| | x86-64, GitHub's runners, five times | arm64, a virtual machine on a Mac, twice |
+|---|---|---|
+| reliefs done | 500 of 500 | 200 of 200 |
+| pages read back and checked under them | 157,472,918, none bad | 17,895,098, none bad |
+| captures, clones, hibernations, with reliefs and without | 2,070 steps, none failed | 96 steps, **2 failed**, one with and one without |
+| machines' gate to memory shut, median and most | 1.5 to 2.4 us, 49 us | 2.8 and 2.9 us, 4.2 ms |
+| longest a machine was held up, with reliefs / without | 106 / 91, 164 / 178, 121 / 120, 168 / 144 and 169 / 69 ms | 1,382 / 485 and 1,301 / 333 ms |
+| work lost, with a relief every 0.7 s | 4 to 8% | 27% and 35% |
+
+The last of the five also told what went on during each long hold. All those over
+56 ms, with reliefs and without, were of a machine that was being captured just then.
+Whether a relief makes them longer, five measures do not settle.
 
 **The Mac's figures are the worse ones, and were taken on a Mac busy with other
-work.** Its machines were still slow from their start when the measure began, and
-one thing there is not explained: they sometimes all but stop, and do not answer
-Virtax for up to a minute. That is the step that failed in the last run, once with
+work.** One thing there is not explained: its machines sometimes all but stop, and
+do not answer Virtax for up to a minute. That is the step that failed, once with
 reliefs and once without. It also came in a virtual machine started afresh, where
 the relay had never been loaded. The Mac was short of memory then and had
 compressed half of the virtual machine's: we suspect that and have not shown it,
 and we have too few runs to say that reliefs do not make it likelier. It never
-came on x86-64.
+came on x86-64, on GitHub's runners or on the real server.
 
-Eleven more such measures are in [`results/`](results) with every figure, a fifth of
-the relay as it is now and ten of what it was on the way here: 1,500 reliefs in
-all, 347 million pages checked under them, none bad. [The workflow](.github/workflows/judge.yml) makes
-them again on a fork, for free. The authors' own test suite was run with
-reliefs under it all along, 440 and then 428: 105 of its 106 tests passed each
-time, and the other fails at times without reliefs as well: [results/official-suite.md](results/official-suite.md).
+### In all
+
+2,800 reliefs under running machines, 1,100 of them on bare metal; 1,560 million pages
+checked under them, none bad. Every measure is in [`results/`](results) with every figure.
+**boxd's own test suite, 106 tests, with the module changed under it all along**: on
+GitHub's runners and with 0.1.30, all 106 passed under 427 reliefs, then 105 under 430. The
+one that failed needs something to last 20 ms there, and fails at times without
+reliefs as well. On the real server we ran it once, and 103 passed: one failure is
+the pair of releases we had chosen, one comes without reliefs too, and **one is
+most likely ours**: a call of the worker's waited 80 ms behind a much longer one,
+as the [limits](#limits) say it can. [What failed, and why](results/official-suite.md).
 
 ## How it works
 
@@ -224,6 +259,10 @@ and `vx` for the machines the measures run on.
 - A relief takes half a second, but begins with a wait of the kernel's own
   (`synchronize_rcu_tasks`), which a program busy with nothing but long system
   calls can make last tens of seconds. Machines run on meanwhile.
+- A relief that meets a long call of the worker's (a layer of hundreds of MiB given
+  up, say) can make its other calls wait. Under boxd's own suite, in five runs and 2,068
+  reliefs, a call waited over 50 ms in 52 of them: 142 ms at the most, and once 400.
+  Machines' touches of their memory wait at another gate: 14 ms at the most there.
 - A machine stuck in a fault (the put-away file is full, and it waits for room)
   makes the relief refused, not forced.
 - With a put-away limit, machines may hold 16 MiB more than it (64 at the most)

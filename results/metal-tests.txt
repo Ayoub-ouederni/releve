@@ -1,0 +1,93 @@
+What the tests of this repository said on the real server of the README, on
+1 January 2027: Xeon E5-1620 v4, 8 processors, bare metal, Linux 7.0.0-48-generic.
+The kernel had nothing to say meanwhile: no BUG, WARNING, Oops or stall, and a taint
+of 12288, which is that of modules from elsewhere, not signed.
+
+== tests/hops.sh, its last lines
+ok         0.1.30 -> 0.1.28, 5 regions, 0 written anew
+ok         0.1.30 -> 0.1.29, 5 regions, 0 written anew
+56 hops, 0 wrong
+
+== tests/refusals.sh 0.1.22 0.1.30
+ok    stopped at step 1: releve: refused: hand-over: stopped on purpose at step 1
+ok    stopped at step 2: releve: refused: hand-over: stopped on purpose at step 2
+ok    stopped at step 3: releve: refused: hand-over: stopped on purpose at step 3
+ok    stopped at step 4: releve: refused: hand-over: stopped on purpose at step 4
+ok    stopped at step 5: releve: refused: hand-over: stopped on purpose at step 5
+ok    a file that is not the module: releve: refused: carry/virtax_carry.ko is not virtax_host
+
+== tests/killed.sh 0.1.22 0.1.30 40
+40 kills: 24 ended forward, 8 went back, 8 were before the first step or after the last; 0 wrong
+
+== tests/busy.sh 0.1.27 0.1.29
+ok    a task that spins (user, seen): 4 reliefs, 79 ms at most, and 559 ms of the kernel's own wait
+ok    a task that spins (user, unseen): 4 reliefs, 140 ms at most, and 524 ms of the kernel's own wait
+ok    a task that spins (kernel, seen): 2 reliefs, 70 ms at most, and 559 ms of the kernel's own wait
+ok    a task that spins (kernel, unseen): 2 reliefs, 138 ms at most, and 518 ms of the kernel's own wait
+ok    a task that spins (guest, seen): 4 reliefs, 78 ms at most, and 558 ms of the kernel's own wait
+ok    a task that spins (guest, unseen): 4 reliefs, 141 ms at most, and 520 ms of the kernel's own wait
+
+== tests/blocked.py 0.1.27 0.1.29
+ok    a machine's touch stopped before the relay came: refused in 10.1 s: adopt: python3 stays in it by no gate
+ok    a machine's touch stopped behind the gate: hand-over: a machine's touch of its memory does not end
+ok    a machine's touch that does not end: the relay stayed while it lasted, and left once it had ended
+ok    a call of the worker's stopped before the relay came: refused in 10.3 s: adopt: python3 stays in it by no gate
+ok    a call of the worker's stopped behind the gate: hand-over: a call to the module has not ended within 300 ms
+ok    a call of the worker's that does not end: the relay stayed while it lasted, and left once it had ended
+ok    asked for again with nobody stopped: 0.1.27 -> 0.1.29
+
+== tests/limit.py 0.1.27 0.1.28
+1100 MiB written, 8 reliefs, 0 refused 
+      held at most 70 MiB without a relief and 68 with them; the limit is 64
+      the writer waited 99 ms at most without a relief and 14 with them; with nothing on its way to the disk, 6 and 3
+ok    kept: reliefs are done while it writes
+ok    kept: over the limit by a relief's share at the most
+ok    kept: the writer waits for the disk, and not for a relief
+ok    kept: every page as it was written last
+ok    idle: the relief is refused
+ok    idle: every page as it was written last
+ok    full: the writer waits for room
+ok    full: the relief is refused
+      adopt: python3 stays in it by no gate
+ok    full: nothing over the limit
+ok    after: a relief works
+ok    after: every page as it was written last
+ok    filling: every page as it was written last, 60 MiB before the file is full
+ok    filling: every page as it was written last, 30 MiB before the file is full
+ok    filling: every page as it was written last, 12 MiB before the file is full
+ok    filling: every page as it was written last, 5 MiB before the file is full
+      4 reliefs as the file fills up, 0 refused; then held 64.0, 64.0, 64.0, 64.0 MiB
+ok    filling: nothing over the limit once it is full
+ok    lifted: the relief is done, and at once
+ok    lifted: every page as it was written last
+ok    lowered: every page as it was written last, without a relief
+ok    lowered: every page as it was written last, with a relief
+      336 MiB put away in 1.9 s without a relief and 1.7 with one
+ok    lowered: the relief is done, or the disk is too slow for it
+ok    lowered: and does not slow down what is put away
+      708 times on and off during 12 reliefs
+ok    asked: every order stays as it was given
+ok    strict: 0.1.28 refuses
+ok    strict: 0.1.27 has the machines
+ok    strict: every page as it was written last
+
+== tests/slow_disk.sh 40 0.1.27 0.1.28
+writes take 40 ms more:
+      827 MiB written, 8 reliefs, 0 refused 
+      held at most 71 MiB without a relief and 71 with them; the limit is 64
+      the writer waited 226 ms at most without a relief and 831 with them; with nothing on its way to the disk, 41 and 40
+ok    kept: reliefs are done while it writes
+ok    kept: over the limit by a relief's share at the most
+ok    kept: the writer waits for the disk, and not for a relief
+ok    kept: every page as it was written last
+ok    filling: every page as it was written last, 60 MiB before the file is full
+ok    filling: every page as it was written last, 30 MiB before the file is full
+ok    filling: every page as it was written last, 12 MiB before the file is full
+ok    filling: every page as it was written last, 5 MiB before the file is full
+      4 reliefs as the file fills up, 0 refused; then held 64.0, 64.0, 64.0, 64.0 MiB
+ok    filling: nothing over the limit once it is full
+ok    lowered: every page as it was written last, without a relief
+ok    lowered: every page as it was written last, with a relief
+      336 MiB put away in 4.3 s without a relief and 5.2 with one
+ok    lowered: the relief is done, or the disk is too slow for it
+ok    lowered: and does not slow down what is put away

@@ -1,0 +1,2192 @@
+{
+ "when": "2027-01-01T10:20:35+00:00",
+ "host": {
+  "kernel": "7.0.0-1020-azure",
+  "machine": "x86_64",
+  "cpus": 2,
+  "processor": "AMD EPYC 9V45 96-Core Processor",
+  "memory_gib": 7.7,
+  "bare_metal": false,
+  "virtualization": "microsoft"
+ },
+ "asked": {
+  "machines": 10,
+  "swaps": 100,
+  "memory": "256M",
+  "seed": 1,
+  "alone": false
+ },
+ "began": {
+  "loaded": {
+   "version": "0.1.30",
+   "build_id": "c7f9a8542c68198b469a4bbb937d8c31ec1daa49"
+  },
+  "holds": {
+   "in_memory": 0,
+   "put_away": 0,
+   "room": 0,
+   "layers": 0,
+   "regions": 0
+  },
+  "installed": {
+   "path": "/usr/lib/modules/7.0.0-1020-azure/updates/dkms/virtax_host.ko.zst",
+   "version": "0.1.30",
+   "source": "3c837a3399a5"
+  },
+  "left": []
+ },
+ "swaps": {
+  "asked": 100,
+  "done": 100,
+  "refused": [],
+  "seconds": 71.2,
+  "hops": {
+   "0.1.30 -> 0.1.24": 3,
+   "0.1.24 -> 0.1.28": 2,
+   "0.1.28 -> 0.1.30": 5,
+   "0.1.30 -> 0.1.29": 2,
+   "0.1.29 -> 0.1.30": 3,
+   "0.1.30 -> 0.1.22": 2,
+   "0.1.22 -> 0.1.26": 2,
+   "0.1.26 -> 0.1.22": 2,
+   "0.1.22 -> 0.1.27": 5,
+   "0.1.27 -> 0.1.30": 2,
+   "0.1.30 -> 0.1.26": 5,
+   "0.1.26 -> 0.1.27": 4,
+   "0.1.27 -> 0.1.29": 5,
+   "0.1.29 -> 0.1.26": 2,
+   "0.1.26 -> 0.1.30": 2,
+   "0.1.24 -> 0.1.22": 2,
+   "0.1.27 -> 0.1.22": 2,
+   "0.1.22 -> 0.1.30": 1,
+   "0.1.27 -> 0.1.28": 2,
+   "0.1.29 -> 0.1.22": 3,
+   "0.1.22 -> 0.1.29": 3,
+   "0.1.26 -> 0.1.25": 3,
+   "0.1.25 -> 0.1.29": 3,
+   "0.1.28 -> 0.1.22": 1,
+   "0.1.22 -> 0.1.24": 1,
+   "0.1.29 -> 0.1.27": 1,
+   "0.1.29 -> 0.1.24": 2,
+   "0.1.24 -> 0.1.27": 1,
+   "0.1.22 -> 0.1.28": 1,
+   "0.1.28 -> 0.1.24": 3,
+   "0.1.24 -> 0.1.30": 2,
+   "0.1.24 -> 0.1.26": 2,
+   "0.1.26 -> 0.1.24": 1,
+   "0.1.24 -> 0.1.29": 2,
+   "0.1.25 -> 0.1.22": 2,
+   "0.1.30 -> 0.1.27": 2,
+   "0.1.22 -> 0.1.25": 1,
+   "0.1.29 -> 0.1.28": 2,
+   "0.1.30 -> 0.1.25": 1,
+   "0.1.29 -> 0.1.25": 1,
+   "0.1.28 -> 0.1.27": 1,
+   "0.1.27 -> 0.1.26": 2,
+   "0.1.26 -> 0.1.28": 2,
+   "0.1.30 -> 0.1.28": 1,
+   "0.1.25 -> 0.1.28": 1,
+   "0.1.28 -> 0.1.26": 1,
+   "0.1.27 -> 0.1.24": 1
+  },
+  "regions_written_anew": 300,
+  "whole_ms": [
+   582.565,
+   577.503,
+   585.857,
+   576.987,
+   572.972,
+   568.571,
+   487.206,
+   574.736,
+   571.871,
+   580.583,
+   578.775,
+   570.244,
+   580.734,
+   569.579,
+   577.319,
+   581.047,
+   565.576,
+   588.718,
+   571.87,
+   615.279,
+   577.221,
+   579.603,
+   583.776,
+   578.868,
+   582.135,
+   577.745,
+   570.886,
+   597.638,
+   585.816,
+   585.611,
+   567.938,
+   584.185,
+   571.993,
+   583.646,
+   577.756,
+   576.606,
+   578.733,
+   582.853,
+   584.279,
+   587.922,
+   576.367,
+   567.041,
+   611.716,
+   575.015,
+   569.067,
+   579.719,
+   585.087,
+   577.256,
+   569.55,
+   567.853,
+   574.126,
+   582.643,
+   575.544,
+   578.04,
+   582.236,
+   568.468,
+   582.871,
+   568.793,
+   586.702,
+   593.647,
+   496.165,
+   573.107,
+   596.389,
+   580.201,
+   577.301,
+   579.795,
+   573.954,
+   567.538,
+   577.231,
+   570.902,
+   569.598,
+   583.747,
+   573.071,
+   569.122,
+   567.48,
+   581.977,
+   575.792,
+   577.137,
+   570.053,
+   576.257,
+   579.633,
+   593.102,
+   573.261,
+   581.298,
+   578.749,
+   574.092,
+   579.086,
+   576.465,
+   582.862,
+   570.721,
+   566.38,
+   575.419,
+   575.059,
+   567.03,
+   573.35,
+   576.55,
+   575.005,
+   573.478,
+   593.447,
+   589.414
+  ]
+ },
+ "gate_us": {
+  "shut": [
+   1.14,
+   1.1,
+   1.65,
+   1.18,
+   1.22,
+   12.02,
+   14.65,
+   13.06,
+   7.62,
+   1.41,
+   1.16,
+   1.76,
+   1.64,
+   1.22,
+   1.48,
+   1.0,
+   13.92,
+   12.33,
+   14.71,
+   13.77,
+   1.81,
+   1.31,
+   1.21,
+   1.37,
+   1.19,
+   14.53,
+   12.71,
+   1.44,
+   1.22,
+   1.53,
+   1.31,
+   1.46,
+   1.23,
+   12.51,
+   13.44,
+   11.71,
+   14.72,
+   14.14,
+   13.02,
+   1.41,
+   12.94,
+   15.44,
+   1.01,
+   1.27,
+   1.33,
+   1.82,
+   21.54,
+   14.57,
+   0.99,
+   1.22,
+   1.09,
+   1.72,
+   1.83,
+   1.46,
+   1.47,
+   1.02,
+   1.57,
+   1.14,
+   1.44,
+   1.42,
+   1.8,
+   13.58,
+   10.79,
+   6.2,
+   1.73,
+   1.31,
+   14.11,
+   7.72,
+   1.28,
+   1.15,
+   1.11,
+   1.38,
+   13.54,
+   7.19,
+   1.17,
+   1.53,
+   0.97,
+   1.05,
+   1.64,
+   1.66,
+   1.17,
+   1.83,
+   1.45,
+   1.95,
+   1.01,
+   1.17,
+   3.77,
+   1.8,
+   1.08,
+   1.18,
+   1.43,
+   1.75,
+   12.99,
+   12.92,
+   1.46,
+   1.71,
+   1.16,
+   1.51,
+   1.62,
+   1.14
+  ],
+  "longest_wait": [
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0
+  ],
+  "accesses_that_waited": 0
+ },
+ "calls_gate_ms": [
+  1.15,
+  0.28,
+  0.77,
+  0.25,
+  0.34,
+  0.84,
+  0.39,
+  0.63,
+  0.96,
+  0.34,
+  0.34,
+  1.6,
+  0.41,
+  1.85,
+  0.83,
+  0.41,
+  0.4,
+  0.36,
+  0.95,
+  0.67,
+  0.57,
+  0.87,
+  0.35,
+  0.87,
+  0.19,
+  0.41,
+  0.97,
+  0.81,
+  0.28,
+  0.46,
+  0.21,
+  0.34,
+  1.53,
+  0.41,
+  0.4,
+  0.4,
+  0.73,
+  0.28,
+  0.41,
+  0.38,
+  0.39,
+  0.48,
+  0.27,
+  0.3,
+  0.35,
+  0.33,
+  0.81,
+  0.47,
+  0.35,
+  0.35,
+  0.3,
+  0.35,
+  0.34,
+  0.57,
+  0.74,
+  0.34,
+  1.31,
+  0.85,
+  0.35,
+  0.65,
+  0.29,
+  0.4,
+  0.97,
+  0.78,
+  0.72,
+  0.34,
+  0.22,
+  0.24,
+  0.24,
+  0.26,
+  0.4,
+  1.07,
+  0.61,
+  0.77,
+  0.34,
+  0.25,
+  0.15,
+  0.38,
+  0.81,
+  0.38,
+  0.35,
+  0.32,
+  0.79,
+  0.34,
+  0.25,
+  0.32,
+  0.3,
+  0.35,
+  0.62,
+  0.35,
+  0.82,
+  0.34,
+  0.42,
+  0.36,
+  0.44,
+  0.35,
+  0.35,
+  0.89,
+  0.39,
+  0.28
+ ],
+ "gates_in_vain": {
+  "faults_tries_more": 0,
+  "faults_longest_us": 0.0,
+  "calls_tries_more": 0
+ },
+ "calls_waited": {
+  "calls": 2,
+  "longest_ms": 0.54
+ },
+ "settled_first": true,
+ "reads_tried_again": 0,
+ "with": {
+  "machine_seconds": 726.8,
+  "pages_checked": 35807376,
+  "pages_a_machine_second": 49266,
+  "bad_pages": 0,
+  "longest_us": [
+   168832.3,
+   98216.7,
+   32641.4,
+   56834.8,
+   38454.8,
+   69275.5,
+   71590.6,
+   47264.6,
+   27571.1,
+   36131.7
+  ],
+  "holds_a_machine_second": {
+   "over_32_us": 949.261,
+   "over_128_us": 407.7698,
+   "over_512_us": 161.5989,
+   "over_1024_us": 84.0024,
+   "over_4096_us": 6.6866,
+   "over_16384_us": 0.1486
+  },
+  "still_running": true
+ },
+ "without": {
+  "machine_seconds": 728.6,
+  "pages_checked": 38416544,
+  "pages_a_machine_second": 52725,
+  "bad_pages": 0,
+  "longest_us": [
+   67372.5,
+   55734.4,
+   63761.6,
+   40604.6,
+   63107.0,
+   69195.6,
+   67643.3,
+   68661.4,
+   65789.7,
+   58445.1
+  ],
+  "holds_a_machine_second": {
+   "over_32_us": 1025.1936,
+   "over_128_us": 383.2652,
+   "over_512_us": 135.0451,
+   "over_1024_us": 66.5049,
+   "over_4096_us": 4.5854,
+   "over_16384_us": 0.0961
+  },
+  "still_running": true
+ },
+ "life": {
+  "under_reliefs": {
+   "steps": 213,
+   "failed": [],
+   "median_ms": {
+    "capture": 548,
+    "clone": 426,
+    "ask": 148,
+    "its memory": 464,
+    "hibernate": 468,
+    "wake": 193,
+    "remove": 319,
+    "remove the point": 12
+   }
+  },
+  "without": {
+   "steps": 237,
+   "failed": [],
+   "median_ms": {
+    "remove the point": 11,
+    "capture": 524,
+    "clone": 363,
+    "ask": 134,
+    "its memory": 420,
+    "hibernate": 456,
+    "wake": 169,
+    "remove": 285
+   }
+  }
+ },
+ "holds_over_16_ms": {
+  "with": {
+   "how_many": 108,
+   "longest": [
+    {
+     "machine": 0,
+     "at": 145.355,
+     "ms": 168.8,
+     "relief": 99,
+     "relief_began_ms_before": 720,
+     "meanwhile": [
+      "capture of this machine"
+     ]
+    },
+    {
+     "machine": 1,
+     "at": 0.177,
+     "ms": 98.2,
+     "relief": 0,
+     "relief_began_ms_before": 10,
+     "meanwhile": [
+      "capture of this machine"
+     ]
+    },
+    {
+     "machine": 1,
+     "at": 89.736,
+     "ms": 78.5,
+     "relief": 73,
+     "relief_began_ms_before": 224,
+     "meanwhile": [
+      "capture of this machine"
+     ]
+    },
+    {
+     "machine": 6,
+     "at": 133.291,
+     "ms": 71.6,
+     "relief": 83,
+     "relief_began_ms_before": 3,
+     "meanwhile": [
+      "capture of this machine"
+     ]
+    },
+    {
+     "machine": 5,
+     "at": 130.22,
+     "ms": 69.3,
+     "relief": 78,
+     "relief_began_ms_before": 423,
+     "meanwhile": [
+      "capture of this machine"
+     ]
+    },
+    {
+     "machine": 5,
+     "at": 12.338,
+     "ms": 65.7,
+     "relief": 17,
+     "relief_began_ms_before": 150,
+     "meanwhile": [
+      "capture of this machine"
+     ]
+    },
+    {
+     "machine": 0,
+     "at": 86.568,
+     "ms": 60.2,
+     "relief": 68,
+     "relief_began_ms_before": 540,
+     "meanwhile": [
+      "remove the point",
+      "capture of this machine"
+     ]
+    },
+    {
+     "machine": 3,
+     "at": 64.979,
+     "ms": 56.8,
+     "relief": 39,
+     "relief_began_ms_before": 79,
+     "meanwhile": [
+      "capture of this machine"
+     ]
+    },
+    {
+     "machine": 3,
+     "at": 6.345,
+     "ms": 56.7,
+     "relief": 8,
+     "relief_began_ms_before": 500,
+     "meanwhile": [
+      "capture of this machine"
+     ]
+    },
+    {
+     "machine": 5,
+     "at": 73.034,
+     "ms": 51.1,
+     "meanwhile": [
+      "hibernate",
+      "wake"
+     ]
+    },
+    {
+     "machine": 7,
+     "at": 127.263,
+     "ms": 47.3,
+     "meanwhile": [
+      "capture"
+     ]
+    },
+    {
+     "machine": 1,
+     "at": 58.918,
+     "ms": 45.5,
+     "relief": 30,
+     "relief_began_ms_before": 386,
+     "meanwhile": [
+      "remove",
+      "remove the point",
+      "capture of this machine"
+     ]
+    },
+    {
+     "machine": 7,
+     "at": 145.471,
+     "ms": 42.8,
+     "meanwhile": [
+      "capture"
+     ]
+    },
+    {
+     "machine": 0,
+     "at": 127.379,
+     "ms": 42.5,
+     "meanwhile": [
+      "clone"
+     ]
+    },
+    {
+     "machine": 4,
+     "at": 18.093,
+     "ms": 38.5,
+     "meanwhile": [
+      "remove"
+     ]
+    },
+    {
+     "machine": 9,
+     "at": 83.589,
+     "ms": 36.1,
+     "relief": 64,
+     "relief_began_ms_before": 343,
+     "meanwhile": [
+      "capture of this machine"
+     ]
+    },
+    {
+     "machine": 7,
+     "at": 136.293,
+     "ms": 34.7,
+     "relief": 87,
+     "relief_began_ms_before": 116,
+     "meanwhile": [
+      "capture of this machine"
+     ]
+    },
+    {
+     "machine": 3,
+     "at": 0.023,
+     "ms": 34.4,
+     "meanwhile": [
+      "capture"
+     ]
+    },
+    {
+     "machine": 4,
+     "at": 68.134,
+     "ms": 32.9,
+     "relief": 43,
+     "relief_began_ms_before": 338,
+     "meanwhile": [
+      "capture of this machine"
+     ]
+    },
+    {
+     "machine": 2,
+     "at": 61.842,
+     "ms": 32.6,
+     "relief": 34,
+     "relief_began_ms_before": 470,
+     "meanwhile": [
+      "capture of this machine"
+     ]
+    },
+    {
+     "machine": 4,
+     "at": 72.768,
+     "ms": 32.5,
+     "meanwhile": [
+      "hibernate"
+     ]
+    },
+    {
+     "machine": 7,
+     "at": 79.492,
+     "ms": 31.0,
+     "relief": 58,
+     "relief_began_ms_before": 637,
+     "meanwhile": [
+      "wake",
+      "its memory"
+     ]
+    },
+    {
+     "machine": 6,
+     "at": 145.621,
+     "ms": 30.9,
+     "meanwhile": [
+      "capture"
+     ]
+    },
+    {
+     "machine": 3,
+     "at": 127.382,
+     "ms": 30.1,
+     "meanwhile": [
+      "clone"
+     ]
+    },
+    {
+     "machine": 3,
+     "at": 18.177,
+     "ms": 29.0,
+     "meanwhile": [
+      "remove"
+     ]
+    },
+    {
+     "machine": 7,
+     "at": 79.535,
+     "ms": 28.0,
+     "relief": 58,
+     "relief_began_ms_before": 680,
+     "meanwhile": [
+      "its memory"
+     ]
+    },
+    {
+     "machine": 5,
+     "at": 56.357,
+     "ms": 27.9,
+     "relief": 27,
+     "relief_began_ms_before": 15,
+     "meanwhile": [
+      "capture",
+      "clone"
+     ]
+    },
+    {
+     "machine": 9,
+     "at": 142.275,
+     "ms": 27.9,
+     "relief": 95,
+     "relief_began_ms_before": 450,
+     "meanwhile": [
+      "remove"
+     ]
+    },
+    {
+     "machine": 8,
+     "at": 0.897,
+     "ms": 27.6,
+     "relief": 1,
+     "relief_began_ms_before": 16,
+     "meanwhile": [
+      "clone"
+     ]
+    },
+    {
+     "machine": 5,
+     "at": 72.856,
+     "ms": 27.5,
+     "meanwhile": [
+      "hibernate"
+     ]
+    },
+    {
+     "machine": 4,
+     "at": 54.742,
+     "ms": 27.4,
+     "meanwhile": [
+      "its memory"
+     ]
+    },
+    {
+     "machine": 2,
+     "at": 18.076,
+     "ms": 27.2,
+     "meanwhile": [
+      "remove"
+     ]
+    },
+    {
+     "machine": 2,
+     "at": 127.374,
+     "ms": 27.0,
+     "meanwhile": [
+      "clone"
+     ]
+    },
+    {
+     "machine": 7,
+     "at": 78.248,
+     "ms": 26.9,
+     "relief": 57,
+     "relief_began_ms_before": 85,
+     "meanwhile": [
+      "clone"
+     ]
+    },
+    {
+     "machine": 6,
+     "at": 16.874,
+     "ms": 26.6,
+     "relief": 23,
+     "relief_began_ms_before": 269,
+     "meanwhile": [
+      "hibernate"
+     ]
+    },
+    {
+     "machine": 5,
+     "at": 127.392,
+     "ms": 26.3,
+     "meanwhile": [
+      "clone"
+     ]
+    },
+    {
+     "machine": 6,
+     "at": 91.003,
+     "ms": 26.0,
+     "meanwhile": [
+      "its memory"
+     ]
+    },
+    {
+     "machine": 2,
+     "at": 5.386,
+     "ms": 25.9,
+     "relief": 7,
+     "relief_began_ms_before": 258,
+     "meanwhile": [
+      "wake"
+     ]
+    },
+    {
+     "machine": 6,
+     "at": 18.154,
+     "ms": 25.3,
+     "meanwhile": [
+      "remove"
+     ]
+    },
+    {
+     "machine": 0,
+     "at": 54.569,
+     "ms": 24.9,
+     "meanwhile": [
+      "wake"
+     ]
+    },
+    {
+     "machine": 6,
+     "at": 145.593,
+     "ms": 24.9,
+     "meanwhile": [
+      "capture"
+     ]
+    },
+    {
+     "machine": 4,
+     "at": 73.027,
+     "ms": 24.8,
+     "meanwhile": [
+      "hibernate",
+      "wake"
+     ]
+    },
+    {
+     "machine": 7,
+     "at": 0.035,
+     "ms": 24.6,
+     "meanwhile": [
+      "capture"
+     ]
+    },
+    {
+     "machine": 5,
+     "at": 72.828,
+     "ms": 24.1,
+     "meanwhile": [
+      "hibernate"
+     ]
+    },
+    {
+     "machine": 4,
+     "at": 127.448,
+     "ms": 24.0,
+     "meanwhile": [
+      "clone"
+     ]
+    },
+    {
+     "machine": 5,
+     "at": 73.155,
+     "ms": 23.8,
+     "relief": 50,
+     "relief_began_ms_before": -24,
+     "meanwhile": [
+      "wake"
+     ]
+    },
+    {
+     "machine": 2,
+     "at": 18.122,
+     "ms": 23.7,
+     "meanwhile": [
+      "remove"
+     ]
+    },
+    {
+     "machine": 0,
+     "at": 55.884,
+     "ms": 23.6,
+     "relief": 26,
+     "relief_began_ms_before": 246,
+     "meanwhile": [
+      "capture of this machine"
+     ]
+    },
+    {
+     "machine": 0,
+     "at": 145.526,
+     "ms": 23.5,
+     "meanwhile": [
+      "capture of this machine"
+     ]
+    },
+    {
+     "machine": 1,
+     "at": 0.982,
+     "ms": 23.3,
+     "relief": 1,
+     "relief_began_ms_before": 101,
+     "meanwhile": [
+      "clone"
+     ]
+    },
+    {
+     "machine": 8,
+     "at": 73.127,
+     "ms": 23.2,
+     "meanwhile": [
+      "wake"
+     ]
+    },
+    {
+     "machine": 6,
+     "at": 55.887,
+     "ms": 22.9,
+     "relief": 26,
+     "relief_began_ms_before": 249,
+     "meanwhile": [
+      "capture"
+     ]
+    },
+    {
+     "machine": 1,
+     "at": 91.031,
+     "ms": 22.7,
+     "meanwhile": [
+      "its memory"
+     ]
+    },
+    {
+     "machine": 3,
+     "at": 7.204,
+     "ms": 22.5,
+     "relief": 10,
+     "relief_began_ms_before": -19,
+     "meanwhile": [
+      "ask"
+     ]
+    },
+    {
+     "machine": 4,
+     "at": 9.277,
+     "ms": 22.5,
+     "relief": 12,
+     "relief_began_ms_before": 644,
+     "meanwhile": [
+      "capture of this machine"
+     ]
+    },
+    {
+     "machine": 5,
+     "at": 72.988,
+     "ms": 22.5,
+     "meanwhile": [
+      "hibernate"
+     ]
+    },
+    {
+     "machine": 5,
+     "at": 72.989,
+     "ms": 22.5,
+     "meanwhile": [
+      "hibernate"
+     ]
+    },
+    {
+     "machine": 2,
+     "at": 127.402,
+     "ms": 22.4,
+     "meanwhile": [
+      "clone"
+     ]
+    },
+    {
+     "machine": 6,
+     "at": 74.243,
+     "ms": 22.2,
+     "relief": 51,
+     "relief_began_ms_before": 335,
+     "meanwhile": [
+      "capture of this machine"
+     ]
+    },
+    {
+     "machine": 5,
+     "at": 54.794,
+     "ms": 22.1,
+     "meanwhile": [
+      "its memory"
+     ]
+    },
+    {
+     "machine": 0,
+     "at": 0.062,
+     "ms": 21.8,
+     "meanwhile": [
+      "capture"
+     ]
+    },
+    {
+     "machine": 1,
+     "at": 0.943,
+     "ms": 21.8,
+     "relief": 1,
+     "relief_began_ms_before": 62,
+     "meanwhile": [
+      "clone"
+     ]
+    },
+    {
+     "machine": 2,
+     "at": 5.214,
+     "ms": 21.8,
+     "relief": 7,
+     "relief_began_ms_before": 85,
+     "meanwhile": [
+      "hibernate",
+      "wake"
+     ]
+    },
+    {
+     "machine": 7,
+     "at": 79.58,
+     "ms": 21.6,
+     "relief": 59,
+     "relief_began_ms_before": -6,
+     "meanwhile": [
+      "its memory"
+     ]
+    },
+    {
+     "machine": 5,
+     "at": 132.337,
+     "ms": 21.5,
+     "relief": 81,
+     "relief_began_ms_before": 483,
+     "meanwhile": [
+      "wake"
+     ]
+    },
+    {
+     "machine": 5,
+     "at": 55.872,
+     "ms": 21.3,
+     "relief": 26,
+     "relief_began_ms_before": 234,
+     "meanwhile": [
+      "capture"
+     ]
+    },
+    {
+     "machine": 5,
+     "at": 72.806,
+     "ms": 21.1,
+     "meanwhile": [
+      "hibernate"
+     ]
+    },
+    {
+     "machine": 7,
+     "at": 77.284,
+     "ms": 21.1,
+     "relief": 55,
+     "relief_began_ms_before": 522,
+     "meanwhile": [
+      "capture of this machine"
+     ]
+    },
+    {
+     "machine": 6,
+     "at": -0.044,
+     "ms": 21.0,
+     "meanwhile": []
+    },
+    {
+     "machine": 5,
+     "at": 13.029,
+     "ms": 20.8,
+     "relief": 18,
+     "relief_began_ms_before": 49,
+     "meanwhile": [
+      "clone"
+     ]
+    },
+    {
+     "machine": 4,
+     "at": 14.283,
+     "ms": 20.5,
+     "relief": 19,
+     "relief_began_ms_before": 591,
+     "meanwhile": [
+      "hibernate"
+     ]
+    },
+    {
+     "machine": 6,
+     "at": 17.315,
+     "ms": 20.5,
+     "relief": 24,
+     "relief_began_ms_before": -20,
+     "meanwhile": [
+      "hibernate",
+      "wake"
+     ]
+    },
+    {
+     "machine": 5,
+     "at": 71.179,
+     "ms": 20.3,
+     "relief": 47,
+     "relief_began_ms_before": 580,
+     "meanwhile": [
+      "capture of this machine"
+     ]
+    },
+    {
+     "machine": 9,
+     "at": 127.309,
+     "ms": 20.2,
+     "meanwhile": [
+      "capture",
+      "clone"
+     ]
+    },
+    {
+     "machine": 4,
+     "at": -0.04,
+     "ms": 20.1,
+     "meanwhile": []
+    },
+    {
+     "machine": 0,
+     "at": 55.823,
+     "ms": 20.1,
+     "relief": 26,
+     "relief_began_ms_before": 184,
+     "meanwhile": [
+      "capture of this machine"
+     ]
+    },
+    {
+     "machine": 5,
+     "at": 73.259,
+     "ms": 20.0,
+     "relief": 50,
+     "relief_began_ms_before": 80,
+     "meanwhile": [
+      "wake"
+     ]
+    },
+    {
+     "machine": 5,
+     "at": 145.61,
+     "ms": 19.8,
+     "meanwhile": [
+      "capture"
+     ]
+    },
+    {
+     "machine": 5,
+     "at": 72.022,
+     "ms": 19.7,
+     "relief": 49,
+     "relief_began_ms_before": 37,
+     "meanwhile": [
+      "clone",
+      "ask"
+     ]
+    },
+    {
+     "machine": 7,
+     "at": 78.942,
+     "ms": 19.4,
+     "relief": 58,
+     "relief_began_ms_before": 87,
+     "meanwhile": [
+      "hibernate"
+     ]
+    },
+    {
+     "machine": 7,
+     "at": 79.646,
+     "ms": 19.3,
+     "relief": 59,
+     "relief_began_ms_before": 60,
+     "meanwhile": [
+      "its memory"
+     ]
+    },
+    {
+     "machine": 9,
+     "at": 145.701,
+     "ms": 19.2,
+     "meanwhile": [
+      "capture"
+     ]
+    },
+    {
+     "machine": 3,
+     "at": 143.956,
+     "ms": 19.0,
+     "relief": 98,
+     "relief_began_ms_before": 37,
+     "meanwhile": [
+      "hibernate"
+     ]
+    },
+    {
+     "machine": 8,
+     "at": 56.617,
+     "ms": 18.9,
+     "relief": 27,
+     "relief_began_ms_before": 276,
+     "meanwhile": [
+      "clone"
+     ]
+    },
+    {
+     "machine": 4,
+     "at": 10.84,
+     "ms": 18.8,
+     "relief": 15,
+     "relief_began_ms_before": 78,
+     "meanwhile": [
+      "hibernate"
+     ]
+    },
+    {
+     "machine": 4,
+     "at": 18.168,
+     "ms": 18.7,
+     "meanwhile": [
+      "remove"
+     ]
+    },
+    {
+     "machine": 2,
+     "at": 63.384,
+     "ms": 18.7,
+     "relief": 36,
+     "relief_began_ms_before": 627,
+     "meanwhile": [
+      "hibernate"
+     ]
+    },
+    {
+     "machine": 6,
+     "at": 76.419,
+     "ms": 18.7,
+     "relief": 54,
+     "relief_began_ms_before": 347,
+     "meanwhile": [
+      "wake"
+     ]
+    },
+    {
+     "machine": 7,
+     "at": 79.602,
+     "ms": 18.7,
+     "relief": 59,
+     "relief_began_ms_before": 16,
+     "meanwhile": [
+      "its memory"
+     ]
+    },
+    {
+     "machine": 6,
+     "at": 17.273,
+     "ms": 18.6,
+     "relief": 23,
+     "relief_began_ms_before": 669,
+     "meanwhile": [
+      "hibernate"
+     ]
+    },
+    {
+     "machine": 7,
+     "at": 145.529,
+     "ms": 18.6,
+     "meanwhile": [
+      "capture"
+     ]
+    },
+    {
+     "machine": 9,
+     "at": 85.915,
+     "ms": 18.5,
+     "relief": 67,
+     "relief_began_ms_before": 575,
+     "meanwhile": [
+      "its memory"
+     ]
+    },
+    {
+     "machine": 1,
+     "at": 145.5,
+     "ms": 18.5,
+     "meanwhile": [
+      "capture"
+     ]
+    },
+    {
+     "machine": 5,
+     "at": 17.344,
+     "ms": 18.3,
+     "relief": 24,
+     "relief_began_ms_before": 8,
+     "meanwhile": [
+      "wake"
+     ]
+    },
+    {
+     "machine": 5,
+     "at": -0.013,
+     "ms": 18.2,
+     "meanwhile": [
+      "capture"
+     ]
+    },
+    {
+     "machine": 8,
+     "at": 82.346,
+     "ms": 18.2,
+     "relief": 62,
+     "relief_began_ms_before": 612,
+     "meanwhile": [
+      "wake"
+     ]
+    },
+    {
+     "machine": 4,
+     "at": 127.531,
+     "ms": 18.2,
+     "meanwhile": [
+      "clone"
+     ]
+    },
+    {
+     "machine": 6,
+     "at": 145.52,
+     "ms": 18.2,
+     "meanwhile": [
+      "capture"
+     ]
+    },
+    {
+     "machine": 6,
+     "at": 15.311,
+     "ms": 17.9,
+     "relief": 21,
+     "relief_began_ms_before": 149,
+     "meanwhile": [
+      "remove"
+     ]
+    },
+    {
+     "machine": 6,
+     "at": 18.181,
+     "ms": 17.8,
+     "meanwhile": [
+      "remove"
+     ]
+    }
+   ]
+  },
+  "without": {
+   "how_many": 77,
+   "longest": [
+    {
+     "machine": 5,
+     "at": 41.251,
+     "ms": 69.2,
+     "meanwhile": [
+      "capture of this machine"
+     ]
+    },
+    {
+     "machine": 7,
+     "at": 46.979,
+     "ms": 68.7,
+     "meanwhile": [
+      "capture of this machine"
+     ]
+    },
+    {
+     "machine": 6,
+     "at": 44.139,
+     "ms": 67.6,
+     "meanwhile": [
+      "capture of this machine"
+     ]
+    },
+    {
+     "machine": 0,
+     "at": 115.421,
+     "ms": 67.4,
+     "meanwhile": [
+      "capture of this machine"
+     ]
+    },
+    {
+     "machine": 8,
+     "at": 21.413,
+     "ms": 65.8,
+     "meanwhile": [
+      "capture of this machine"
+     ]
+    },
+    {
+     "machine": 2,
+     "at": 32.746,
+     "ms": 63.8,
+     "meanwhile": [
+      "capture of this machine"
+     ]
+    },
+    {
+     "machine": 4,
+     "at": 38.423,
+     "ms": 63.1,
+     "meanwhile": [
+      "capture of this machine"
+     ]
+    },
+    {
+     "machine": 9,
+     "at": 24.282,
+     "ms": 58.4,
+     "meanwhile": [
+      "capture of this machine"
+     ]
+    },
+    {
+     "machine": 1,
+     "at": 18.112,
+     "ms": 55.7,
+     "meanwhile": [
+      "remove"
+     ]
+    },
+    {
+     "machine": 4,
+     "at": 98.203,
+     "ms": 54.0,
+     "meanwhile": [
+      "capture of this machine"
+     ]
+    },
+    {
+     "machine": 4,
+     "at": 126.781,
+     "ms": 46.5,
+     "meanwhile": [
+      "remove",
+      "remove the point",
+      "capture of this machine"
+     ]
+    },
+    {
+     "machine": 8,
+     "at": 109.631,
+     "ms": 44.1,
+     "meanwhile": [
+      "capture of this machine"
+     ]
+    },
+    {
+     "machine": 9,
+     "at": 112.516,
+     "ms": 42.4,
+     "meanwhile": [
+      "capture of this machine"
+     ]
+    },
+    {
+     "machine": 3,
+     "at": 95.431,
+     "ms": 40.6,
+     "meanwhile": [
+      "capture of this machine"
+     ]
+    },
+    {
+     "machine": 3,
+     "at": 35.501,
+     "ms": 40.1,
+     "meanwhile": [
+      "remove the point",
+      "capture of this machine"
+     ]
+    },
+    {
+     "machine": 2,
+     "at": 92.658,
+     "ms": 37.5,
+     "meanwhile": [
+      "capture of this machine"
+     ]
+    },
+    {
+     "machine": 5,
+     "at": 100.983,
+     "ms": 36.5,
+     "meanwhile": [
+      "capture of this machine"
+     ]
+    },
+    {
+     "machine": 3,
+     "at": 123.919,
+     "ms": 36.5,
+     "meanwhile": [
+      "capture of this machine"
+     ]
+    },
+    {
+     "machine": 4,
+     "at": 21.902,
+     "ms": 36.4,
+     "meanwhile": [
+      "clone"
+     ]
+    },
+    {
+     "machine": 3,
+     "at": 18.112,
+     "ms": 35.8,
+     "meanwhile": [
+      "remove"
+     ]
+    },
+    {
+     "machine": 4,
+     "at": 127.256,
+     "ms": 34.1,
+     "meanwhile": [
+      "capture of this machine"
+     ]
+    },
+    {
+     "machine": 4,
+     "at": 54.687,
+     "ms": 33.7,
+     "meanwhile": [
+      "wake",
+      "its memory"
+     ]
+    },
+    {
+     "machine": 7,
+     "at": 18.552,
+     "ms": 31.0,
+     "meanwhile": [
+      "remove",
+      "remove the point",
+      "capture of this machine"
+     ]
+    },
+    {
+     "machine": 5,
+     "at": 109.164,
+     "ms": 30.4,
+     "meanwhile": [
+      "its memory"
+     ]
+    },
+    {
+     "machine": 5,
+     "at": 109.194,
+     "ms": 30.4,
+     "meanwhile": [
+      "its memory",
+      "remove"
+     ]
+    },
+    {
+     "machine": 4,
+     "at": 127.224,
+     "ms": 30.1,
+     "meanwhile": [
+      "capture of this machine"
+     ]
+    },
+    {
+     "machine": 7,
+     "at": 54.689,
+     "ms": 30.0,
+     "meanwhile": [
+      "wake",
+      "its memory"
+     ]
+    },
+    {
+     "machine": 1,
+     "at": 36.497,
+     "ms": 29.9,
+     "meanwhile": [
+      "ask"
+     ]
+    },
+    {
+     "machine": 1,
+     "at": 36.463,
+     "ms": 29.9,
+     "meanwhile": [
+      "ask"
+     ]
+    },
+    {
+     "machine": 7,
+     "at": 36.458,
+     "ms": 29.0,
+     "meanwhile": [
+      "ask"
+     ]
+    },
+    {
+     "machine": 7,
+     "at": 36.406,
+     "ms": 29.0,
+     "meanwhile": [
+      "ask"
+     ]
+    },
+    {
+     "machine": 6,
+     "at": 18.331,
+     "ms": 28.6,
+     "meanwhile": [
+      "remove"
+     ]
+    },
+    {
+     "machine": 5,
+     "at": 23.112,
+     "ms": 28.2,
+     "meanwhile": [
+      "hibernate"
+     ]
+    },
+    {
+     "machine": 3,
+     "at": 18.213,
+     "ms": 27.7,
+     "meanwhile": [
+      "remove"
+     ]
+    },
+    {
+     "machine": 5,
+     "at": 54.657,
+     "ms": 27.6,
+     "meanwhile": [
+      "wake"
+     ]
+    },
+    {
+     "machine": 5,
+     "at": 54.687,
+     "ms": 27.6,
+     "meanwhile": [
+      "wake",
+      "its memory"
+     ]
+    },
+    {
+     "machine": 2,
+     "at": 36.449,
+     "ms": 27.4,
+     "meanwhile": [
+      "ask"
+     ]
+    },
+    {
+     "machine": 0,
+     "at": 27.151,
+     "ms": 27.1,
+     "meanwhile": [
+      "capture of this machine"
+     ]
+    },
+    {
+     "machine": 2,
+     "at": 127.32,
+     "ms": 27.0,
+     "meanwhile": [
+      "capture",
+      "clone"
+     ]
+    },
+    {
+     "machine": 1,
+     "at": 29.908,
+     "ms": 26.0,
+     "meanwhile": [
+      "capture of this machine"
+     ]
+    },
+    {
+     "machine": 3,
+     "at": 109.209,
+     "ms": 24.8,
+     "meanwhile": [
+      "remove"
+     ]
+    },
+    {
+     "machine": 3,
+     "at": 109.209,
+     "ms": 24.8,
+     "meanwhile": [
+      "remove"
+     ]
+    },
+    {
+     "machine": 4,
+     "at": 127.343,
+     "ms": 24.0,
+     "meanwhile": [
+      "clone"
+     ]
+    },
+    {
+     "machine": 2,
+     "at": 127.234,
+     "ms": 22.9,
+     "meanwhile": [
+      "capture"
+     ]
+    },
+    {
+     "machine": 6,
+     "at": 18.307,
+     "ms": 22.4,
+     "meanwhile": [
+      "remove"
+     ]
+    },
+    {
+     "machine": 2,
+     "at": 127.348,
+     "ms": 22.4,
+     "meanwhile": [
+      "clone"
+     ]
+    },
+    {
+     "machine": 2,
+     "at": 54.03,
+     "ms": 21.9,
+     "meanwhile": [
+      "hibernate"
+     ]
+    },
+    {
+     "machine": 1,
+     "at": 127.232,
+     "ms": 20.4,
+     "meanwhile": [
+      "capture"
+     ]
+    },
+    {
+     "machine": 3,
+     "at": 18.169,
+     "ms": 20.2,
+     "meanwhile": [
+      "remove"
+     ]
+    },
+    {
+     "machine": 3,
+     "at": 127.206,
+     "ms": 20.2,
+     "meanwhile": [
+      "capture"
+     ]
+    },
+    {
+     "machine": 6,
+     "at": 36.356,
+     "ms": 20.0,
+     "meanwhile": [
+      "ask"
+     ]
+    },
+    {
+     "machine": 1,
+     "at": 36.426,
+     "ms": 19.9,
+     "meanwhile": [
+      "ask"
+     ]
+    },
+    {
+     "machine": 7,
+     "at": 20.628,
+     "ms": 19.9,
+     "meanwhile": [
+      "its memory"
+     ]
+    },
+    {
+     "machine": 9,
+     "at": 114.548,
+     "ms": 19.8,
+     "meanwhile": [
+      "wake"
+     ]
+    },
+    {
+     "machine": 0,
+     "at": 32.154,
+     "ms": 19.6,
+     "meanwhile": [
+      "its memory"
+     ]
+    },
+    {
+     "machine": 0,
+     "at": 36.405,
+     "ms": 19.5,
+     "meanwhile": [
+      "ask"
+     ]
+    },
+    {
+     "machine": 1,
+     "at": 36.387,
+     "ms": 19.3,
+     "meanwhile": [
+      "ask"
+     ]
+    },
+    {
+     "machine": 9,
+     "at": 102.419,
+     "ms": 19.2,
+     "meanwhile": [
+      "hibernate"
+     ]
+    },
+    {
+     "machine": 2,
+     "at": 127.28,
+     "ms": 19.2,
+     "meanwhile": [
+      "capture"
+     ]
+    },
+    {
+     "machine": 9,
+     "at": 25.796,
+     "ms": 18.7,
+     "meanwhile": [
+      "hibernate"
+     ]
+    },
+    {
+     "machine": 8,
+     "at": 49.81,
+     "ms": 18.7,
+     "meanwhile": [
+      "capture of this machine"
+     ]
+    },
+    {
+     "machine": 7,
+     "at": 109.248,
+     "ms": 18.7,
+     "meanwhile": [
+      "remove"
+     ]
+    },
+    {
+     "machine": 9,
+     "at": 18.123,
+     "ms": 18.5,
+     "meanwhile": [
+      "remove"
+     ]
+    },
+    {
+     "machine": 2,
+     "at": 90.996,
+     "ms": 18.4,
+     "meanwhile": [
+      "its memory"
+     ]
+    },
+    {
+     "machine": 7,
+     "at": 19.468,
+     "ms": 18.3,
+     "meanwhile": [
+      "ask"
+     ]
+    },
+    {
+     "machine": 3,
+     "at": 90.959,
+     "ms": 18.2,
+     "meanwhile": [
+      "its memory"
+     ]
+    },
+    {
+     "machine": 4,
+     "at": 102.403,
+     "ms": 18.2,
+     "meanwhile": [
+      "hibernate"
+     ]
+    },
+    {
+     "machine": 4,
+     "at": 18.299,
+     "ms": 18.0,
+     "meanwhile": [
+      "remove"
+     ]
+    },
+    {
+     "machine": 6,
+     "at": 104.258,
+     "ms": 18.0,
+     "meanwhile": [
+      "clone"
+     ]
+    },
+    {
+     "machine": 2,
+     "at": 34.682,
+     "ms": 17.9,
+     "meanwhile": [
+      "wake"
+     ]
+    },
+    {
+     "machine": 2,
+     "at": 36.493,
+     "ms": 17.2,
+     "meanwhile": [
+      "ask"
+     ]
+    },
+    {
+     "machine": 2,
+     "at": 36.529,
+     "ms": 17.2,
+     "meanwhile": [
+      "ask"
+     ]
+    },
+    {
+     "machine": 6,
+     "at": 54.713,
+     "ms": 17.1,
+     "meanwhile": [
+      "its memory"
+     ]
+    },
+    {
+     "machine": 5,
+     "at": 102.937,
+     "ms": 17.0,
+     "meanwhile": [
+      "wake",
+      "its memory"
+     ]
+    },
+    {
+     "machine": 3,
+     "at": 35.99,
+     "ms": 16.9,
+     "meanwhile": [
+      "capture of this machine"
+     ]
+    },
+    {
+     "machine": 2,
+     "at": 109.246,
+     "ms": 16.9,
+     "meanwhile": [
+      "remove"
+     ]
+    },
+    {
+     "machine": 2,
+     "at": 121.063,
+     "ms": 16.9,
+     "meanwhile": [
+      "capture of this machine"
+     ]
+    }
+   ]
+  }
+ },
+ "memory_mib": {
+  "held_for_machines": 290,
+  "held_after_reliefs": 2317,
+  "free_before_machines": 6111,
+  "free_with_machines": 5846,
+  "free_once_they_are_gone": 5784,
+  "used_before_machines": {
+   "programs": 452,
+   "kernel": 1037
+  },
+  "used_once_they_are_gone": {
+   "programs": 882,
+   "kernel": 912
+  },
+  "a_relief_itself": 0.5
+ },
+ "kernel_wrong": [],
+ "ended": {
+  "loaded": {
+   "version": "0.1.30",
+   "build_id": "c7f9a8542c68198b469a4bbb937d8c31ec1daa49"
+  },
+  "holds": {
+   "in_memory": 0,
+   "put_away": 0,
+   "room": 0,
+   "layers": 0,
+   "regions": 0
+  },
+  "installed": {
+   "path": "/usr/lib/modules/7.0.0-1020-azure/updates/dkms/virtax_host.ko.zst",
+   "version": "0.1.30",
+   "source": "3c837a3399a5"
+  },
+  "left": []
+ }
+}

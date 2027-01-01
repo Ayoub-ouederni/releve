@@ -21,18 +21,45 @@ authors' own list. That leaves 106. On GitHub's x86-64 runners, Linux
 | b8674f1 | 106 | 440 | 2 | 105 |
 | the same, again | 106 | 428 | 1 | 105 |
 | **the same, with 0.1.30** | 106 | 427 | 0 | 106 |
+| **the same, with 0.1.30, again** | 106 | 430 | 0 | 105 |
+| the same, on the real server | no run that counts | 343 | 3 | 103: see below |
 
 - **The first two rows** are from before the first three repairs below, and the
   first from before the runner had what two tests ask of a machine: four threads,
   and a `/dev` that is not `noexec`.
 - **The one that still fails at times, with reliefs and without**, is always the same:
   `giving_up_a_large_layer_mostly_put_away…` needs the give-up to last 20 ms to
-  tell anything, and it lasted 12.6, 15.9, 16.7 and 17.2. It is a matter of timing on
+  tell anything, and it lasted 10.6, 12.6, 15.9, 16.7 and 17.2. It is a matter of timing on
   those runners.
 - **The refused** came while a test had the put-away file full on purpose and
   the machines at their limit. That is a refusal by design: see the limits in the
   [README](../README.md#limits). The two runs with twenty were a fault of ours:
   the last in the list below.
+
+## On the real server
+
+It was run there once, on the server of the [README](../README.md#on-a-real-server), with
+reliefs between 0.1.27 and 0.1.30. 103 passed, and three did not:
+
+- `a_keep_under_two_pages_is_refused…` asks for what 0.1.27 does not do and 0.1.28
+  does (upstream #3071), and by its answer 0.1.27 was in place just then. Our choice of
+  a pair.
+- `nothing_is_left_once_everything_is_removed` wants the host's free memory back within
+  256 MiB, and misses 1,167. It missed 424 without reliefs, in the run that does not
+  count. The module held nothing any more: the test looks at that first. Virtax's own
+  services were running beside it, which we think is why. We see no leak of
+  the relay's: in four runs on GitHub with reliefs nothing is missing there, and on this
+  server what the kernel used did not grow with them (1,023 MiB after the first hundred,
+  996 after the sixth).
+- `giving_up_a_large_layer_mostly_put_away_holds_up_no_other_machines_work…` is the
+  one that counts. A short call waited 80 ms while 512 MiB were given up in 197, and
+  the test wants less than a third. **That is most likely ours.** In that run, calls waited
+  over 50 ms at the relay's gate in 12 of the 343 reliefs, 132 ms at the most. We did
+  not match that very call with its relief. It is in the README's limits, and
+  [how it works](../docs/how-it-works.md#what-is-refused-and-what-it-looks-like) says why.
+
+The run without reliefs there does not count: we started it with 0.1.22 loaded, for
+which that suite was not written. The server was given back before we could do it again.
 
 ## What it found
 

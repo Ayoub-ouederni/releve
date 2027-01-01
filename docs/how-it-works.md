@@ -193,11 +193,20 @@ hooks are moved, with none of the others but the first.
 | what | when | after |
 |---|---|---|
 | a task stopped inside the old module | adopt | the relay leaves, nothing changed |
-| a call that does not end | hand over | retried for a minute, other calls never wait more than 0.1 s at a time |
+| a call that does not end | hand over | retried for a minute; other calls wait outside meanwhile, 0.1 s at a time and then what the hand-over takes: see below |
 | a full put-away file, and machines that hold all they may ([`tests/limit.py`](../tests/limit.py)) | hand over | the new module is unloaded; with room in the file it works |
 | a release that is not known, a kernel that takes signed modules only | before it begins | nothing was done |
 | a new module that is not as its release is known to be | hand over | the new module is unloaded |
 | the new module does not accept the state | probation | handed back, unloaded |
+
+The second needs a word. While the gate waits for a long call to end, and while a
+hand-over waits for what is on its way to the put-away file, the worker's other
+calls wait too. We had written 0.1 s at the most, and the logs of boxd's suite say
+otherwise: in five runs with 2,068 reliefs, a call waited over 50 ms in 52 of them.
+The longest were 142, 135 and 132 ms, and one of 400, which we have not
+explained. The suite gives up layers of 512 MiB while it is relieved twice a second
+or so; in the measures with machines, the gate was shut 2.1 ms at the most on the real
+server. Machines do not pass by this gate to touch their memory.
 
 The last one happens for real. 0.1.27 accepts a put-away limit of a single page,
 with which no machine can go on (upstream #3071), and 0.1.28 rightly refuses it.
