@@ -3,28 +3,38 @@
 `worker/kernel/tests/memory` of Virtax 0.1.28, on the official module, left alone
 or changed between 0.1.27 and 0.1.28 all along ([`tests/official_suite.sh`](../tests/official_suite.sh)).
 29 of its 135 tests need a module built with test hooks, and are left out by the
-authors' own list. That leaves 106.
+authors' own list. That leaves 106. On GitHub's x86-64 runners, Linux
+7.0.0-1020-azure, each time once without reliefs and once with:
 
-| where | reliefs during the suite | passed | failed |
-|---|---|---|---|
-| x86-64, GitHub runner, Linux 7.0.0-1020-azure | none | 105 | 1 |
-| x86-64, GitHub runner, Linux 7.0.0-1020-azure | 358, and 2 refused | 106 | 0 |
-| x86-64, GitHub runner, Linux 7.0.0-1020-azure, the next day | none | 106 | 0 |
-| x86-64, GitHub runner, Linux 7.0.0-1020-azure, the next day | 388, and 3 refused | 106 | 0 |
+| the relay, by commit | passed without | reliefs done | refused | passed with them |
+|---|---|---|---|---|
+| f146630 | 100 | 493 | 3 | 97 |
+| c444e38 | 105 | 484 | 0 | 103 |
+| 53e8e83 | 105 | 358 | 2 | 106 |
+| 9fea917 | 106 | | | hung in one test: see below |
+| ac29364 | 106 | 388 | 3 | 106 |
+| a14a6e4 | 106 | 381 | 4 | 106 |
+| 9090506 | 106 | 424 | 3 | 106 |
+| 30fa381 | 106 | 390 | 20 | 106 |
+| 0e13a18 | 105 | 424 | 20 | 106 |
+| **b8674f1, as it is now** | 106 | 440 | 2 | 105 |
 
-- **The one that failed, without a relief**: `giving_up_a_large_layer_mostly_put_away…`
-  needs the give-up to last 20 ms to tell anything, and it lasted 12.6. It is a
-  matter of timing on that runner, and comes and goes there.
+- **The first two rows** are from before the first three repairs below, and the
+  first from before the runner had what two tests ask of a machine: four threads,
+  and a `/dev` that is not `noexec`.
+- **The one that still fails at times, with reliefs and without**, is always the same:
+  `giving_up_a_large_layer_mostly_put_away…` needs the give-up to last 20 ms to
+  tell anything, and it lasted 12.6, 15.9 and 16.7. It is a matter of timing on
+  those runners.
 - **The refused** came while a test had the put-away file full on purpose and
   the machines at their limit. That is a refusal by design: see the limits in the
-  [README](../README.md#limits).
-- The runner is given what two tests ask of a machine: four threads, and a `/dev`
-  that is not `noexec`.
+  [README](../README.md#limits). The two runs with twenty were a fault of ours:
+  the last in the list below.
 
 ## What it found
 
-The suite was worth more than our own tests. With reliefs under it, it failed on
-five things that were ours, all mended since:
+The suite was worth more than our own tests. With reliefs under it, it showed
+six things that were ours, all mended since:
 
 - a short call waited behind a long one while the calls' gate was closing (now the
   gate closes at a moment without calls);
@@ -34,13 +44,20 @@ five things that were ours, all mended since:
   module gets its orders before the worker's calls go on);
 - when the put-away file filled up while the limit was lifted, machines stayed
   over it, 13 MiB in that test and 25 in ours, with nowhere to put the rest;
-- a machine that wrote faster than the disk was held up after a relief, for more
-  than half a second, until all it had been let write was put away. A test takes
-  half a second without a page written for a full file: it failed, and left its
-  program waiting for ever.
+- a machine that wrote faster than the disk was held up after a relief, for one to
+  four seconds on a slow disk, until all it had been let write was put away. A
+  test takes half a second without a page written for a full file: it failed, and
+  left its program waiting for ever;
+- machines told to hold far less than they did were kept from putting it away, a
+  little at each try, and the relief was refused in the end.
 
-The last two are rare in the suite, so the test that shows them
-(`with_the_file_full_a_fault_waits_for_room…`) was run sixty times over on
-GitHub's runners: with the relay as it was, it failed in each of its first two
-rounds; without reliefs, never. Now nothing leaves for the file while a relief
-goes on, and [`tests/slow_disk.sh`](../tests/slow_disk.sh) looks for both.
+The fourth and fifth are rare in the suite, so the test that shows them
+(`with_the_file_full_a_fault_waits_for_room…`) was run over and over, 120 times on
+two runners, after each change made there. With the relay of 9fea917 it failed in
+each of its first two rounds. A first repair passed 120 rounds of 120, and was
+not enough: the next, 9090506, failed in the first round of one runner, when the
+disk was too slow for the first try at a hand-over. As it is now: 120 rounds, none failed,
+with three such tries among them. Without reliefs it never failed.
+[`tests/limit.py`](../tests/limit.py) and [`tests/slow_disk.sh`](../tests/slow_disk.sh)
+look for all but the first of these in a few minutes. For the last three, they
+were seen to fail with relays that had them.

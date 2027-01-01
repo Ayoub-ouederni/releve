@@ -16,11 +16,11 @@ out differently.
 $ sudo rmmod virtax_host
 rmmod: ERROR: Module virtax_host is in use
 
-$ sudo ./releve swap modules/0.1.28/virtax_host.ko
-the relay stands before 0.1.22: 5 files, 9 mappings; 469 tasks looked at, none is in it by another way
-0.1.28 is loaded as virtax_host, from modules/0.1.28/virtax_host.ko
+$ sudo ./releve swap modules/0.1.29/virtax_host.ko
+the relay stands before 0.1.22: 5 files, 9 mappings; 479 tasks looked at, none is in it by another way
+0.1.29 is loaded as virtax_host, from modules/0.1.29/virtax_host.ko
 4 memories, 4 regions, 5 layers handed over, 4 regions written anew; the machines' gate was shut 6 us
-0.1.22 is unloaded, the relay is gone; virtax_host is 0.1.28 (709c8ffdb088), 476 ms in all
+0.1.22 is unloaded, the relay is gone; virtax_host is 0.1.29 (402978ab9188), 457 ms in all
 ```
 
 ## Why
@@ -89,7 +89,7 @@ It takes:
 make -C carry                 # the relay, for the running kernel
 ./releve fetch                # official releases of the module, checked and built, in modules/
 sudo ./releve status
-sudo ./releve swap modules/0.1.28/virtax_host.ko
+sudo ./releve swap modules/0.1.29/virtax_host.ko
 ```
 
 It is refused, with everything as before, when something is not as it must be; and
@@ -101,7 +101,7 @@ whatever machines are there, and the release the host had is put back at the end
 Run them as the user whose `vx` works:
 
 ```sh
-judge/one.py modules/0.1.22/virtax_host.ko modules/0.1.28/virtax_host.ko   # one relief under four machines, shown
+judge/one.py modules/0.1.22/virtax_host.ko modules/0.1.29/virtax_host.ko   # one relief under four machines, shown
 ./releve judge --machines 10 --swaps 100                                   # a hundred under ten, measured
 ```
 
@@ -116,51 +116,55 @@ documentation says, then does all of the above.
 
 ## Results
 
-A hundred reliefs under ten running machines, between random releases, on three
-occasions. **None of them on bare metal**: Virtax's machines are then virtual
-machines inside a virtual machine, slower and noisier than on a server.
+A hundred reliefs under ten running machines, between random releases, on four
+occasions with the relay as it is now. **None of them on bare metal**: Virtax's
+machines are then virtual machines inside a virtual machine, slower and noisier
+than on a server.
 
-| | x86-64, GitHub runner | the same, a second run | arm64, a virtual machine on a Mac |
-|---|---|---|---|
-| processor | AMD EPYC 7763, 2 given | AMD EPYC 9V74, 2 given | Apple M5, 4 given |
-| reliefs done | 100 of 100 | 100 of 100 | 100 of 100 |
-| pages read back and checked under them | 28,348,132, none bad | 34,596,460, none bad | 16,456,860, none bad |
-| captures, clones, hibernations meanwhile | 182 steps, none failed | 171 steps, none failed | 33 steps, none failed |
-| machines' gate to memory shut, median and most | 2.2 us, 1,109 us | 2.1 us, 36 us | 1.8 us, 173 us |
-| accesses that had to wait for it | 1, 0.7 ms at most | none | 4, 0.2 ms at most |
-| gate to the worker's calls shut, median and most | 0.45 ms, 3.9 ms | 0.44 ms, 1.9 ms | 0.45 ms, 5.7 ms |
-| memory a relief takes for itself | 0.5 MiB | 0.5 MiB | 0.5 MiB |
+| | x86-64, GitHub runner | the same, a second run | arm64, a virtual machine on a Mac | the same, a second run |
+|---|---|---|---|---|
+| processor | AMD EPYC 9V74, 2 given | Intel Xeon 8573C, 2 given | Apple M5, 4 given | Apple M5, 4 given |
+| reliefs done | 100 of 100 | 100 of 100 | 100 of 100 | 100 of 100 |
+| pages read back and checked under them | 34,162,484, none bad | 28,676,908, none bad | 6,233,756, none bad | 11,661,342, none bad |
+| captures, clones, hibernations meanwhile | 184 steps, none failed | 170 steps, none failed | 16 steps, none failed | 21 steps, **1 failed** |
+| the same, without reliefs | 203 steps, none failed | 190 steps, none failed | 20 steps, none failed | 39 steps, **1 failed** |
+| machines' gate to memory shut, median and most | 1.5 us, 22 us | 2.3 us, 26 us | 2.8 us, 4.2 ms | 2.9 us, 0.7 ms |
+| accesses that had to wait for it | none | 2, 0.01 ms at most | 16, 8.6 ms at most | 3, 2.3 ms at most |
+| gate to the worker's calls shut, median and most | 0.41 ms, 7.5 ms | 0.55 ms, 3.0 ms | 0.76 ms, 83 ms | 0.55 ms, 7.1 ms |
+| memory a relief takes for itself | 0.5 MiB | 0.5 MiB | 0.5 MiB | 0.5 MiB |
 
 Seen from inside the machines, against as long without a relief:
 
-| with reliefs / without | x86-64 | second run | arm64 |
-|---|---|---|---|
-| longest a machine was held up | 211 ms / 166 ms | 120 ms / 95 ms | 576 ms / 576 ms |
-| the same, median of the ten machines | 154 ms / 131 ms | 82 ms / 49 ms | 282 ms / 201 ms |
-| holds over 16 ms, for each second of a machine | 0.97 / 0.64 | 0.40 / 0.33 | 2.76 / 2.72 |
-| pages a machine checks a second | 34,592 / 37,736 | 45,154 / 48,400 | 20,857 / 21,315 |
+| with reliefs / without | x86-64 | second run | arm64 | second run |
+|---|---|---|---|---|
+| longest a machine was held up | 106 ms / 91 ms | 164 ms / 178 ms | 1,382 ms / 485 ms | 1,301 ms / 333 ms |
+| the same, median of the ten machines | 83 ms / 69 ms | 102 ms / 110 ms | 499 ms / 297 ms | 461 ms / 244 ms |
+| holds over 16 ms, for each second of a machine | 0.43 / 0.29 | 0.59 / 0.34 | 10.96 / 10.59 | 4.59 / 2.85 |
+| pages a machine checks a second | 45,647 / 49,536 | 36,688 / 39,025 | 6,401 / 8,805 | 13,909 / 21,562 |
 
 A machine here is held up for a tenth of a second and more even with no relief at
-all. Holds are somewhat longer with reliefs, and we have not told apart what the
+all, and is so somewhat more often with reliefs. We have not told apart what the
 gates do there from the processor time a relief takes. How long the longest pause
-would be on a real server, this does not say. The work lost (2% to 8%) is with a
-relief every 0.7 s; nobody would do more than one. On the Mac, the machines were
-still slow from their start when the measure began.
+would be on a real server, this does not say. The work lost, 6% and 8% on x86-64,
+27% and 35% on the Mac, is with a relief every 0.7 s or so; nobody would do more
+than one.
 
-**One thing is not explained, and it happens without Relève too.** On the Mac,
-the machines sometimes all but stop, and do not answer Virtax for up to a
-minute. We saw it first in runs with reliefs, and took it for ours. It then came
-in a virtual machine started afresh, where the relay had never been loaded: after
-ten minutes of the same machines, captures and clones, ten witnesses went from
-about 780 steps a second to 110, then to none. The Mac was short of memory then
-and had compressed half of the virtual machine's. We suspect that and have not
-shown it, and we have too few runs to say that reliefs do not make it likelier.
-It never came on x86-64.
+**The Mac's figures are the worse ones, and were taken on a Mac busy with other
+work.** Its machines were still slow from their start when the measure began, and
+one thing there is not explained: they sometimes all but stop, and do not answer
+Virtax for up to a minute. That is the step that failed in the last run, once with
+reliefs and once without. It also came in a virtual machine started afresh, where
+the relay had never been loaded. The Mac was short of memory then and had
+compressed half of the virtual machine's: we suspect that and have not shown it,
+and we have too few runs to say that reliefs do not make it likelier. It never
+came on x86-64.
 
-Every figure is in [`results/`](results), and
-[the workflow](.github/workflows/judge.yml) makes them again on a fork, for free.
-The authors' own test suite passes with 381 reliefs under it:
-[results/official-suite.md](results/official-suite.md).
+Ten more such measures, of the relay as it was on the way here, are in
+[`results/`](results) with every figure: 1,400 reliefs in all, 317 million pages
+checked under them, none bad. [The workflow](.github/workflows/judge.yml) makes
+them again on a fork, for free. The authors' own test suite was run with 440
+reliefs under it: 105 of its 106 tests passed, and the other fails at times
+without reliefs as well: [results/official-suite.md](results/official-suite.md).
 
 ## How it works
 
@@ -197,7 +201,7 @@ and `vx` for the machines the measures run on.
 | nobody is left in the old code | [`tests/blocked.py`](tests/blocked.py): a fault and a call stopped *inside* the old module with the authors' own test hooks; the relief must be refused, then succeed. Again with the kernel's function_graph tracer on, which hides return addresses |
 | a busy server does not stop it | [`tests/busy.sh`](tests/busy.sh): a task that never gives its processor up, in a program, in the kernel, in a guest |
 | each step can be undone | [`tests/refusals.sh`](tests/refusals.sh), and [`tests/real_refusal.sh`](tests/real_refusal.sh), where 0.1.28 really refuses a state 0.1.27 accepts |
-| the memory limit holds | [`tests/limit.py`](tests/limit.py): reliefs while a program writes far more than the limit, as fast as it can; and [`tests/slow_disk.sh`](tests/slow_disk.sh), the same on a disk slowed on purpose, and as the put-away file fills up |
+| the memory limit holds | [`tests/limit.py`](tests/limit.py): reliefs while a program writes far more than the limit, as fast as it can; and [`tests/slow_disk.sh`](tests/slow_disk.sh), the same on a disk slowed on purpose, as the put-away file fills up, and with far more in memory than the limit |
 | it can be killed | [`tests/killed.sh`](tests/killed.sh): `kill -9` at a random moment, then `releve recover` |
 | the new module is as good as new | [`tests/official_suite.sh`](tests/official_suite.sh): the authors' own suite, with reliefs under it all along |
 | nothing old is used after | [`tests/on_debug_kernel.sh`](tests/on_debug_kernel.sh): the same on a KASAN kernel |
@@ -216,8 +220,8 @@ and `vx` for the machines the measures run on.
 - A machine stuck in a fault (the put-away file is full, and it waits for room)
   makes the relief refused, not forced.
 - With a put-away limit, machines may hold 16 MiB more than it (64 at the most)
-  while the worker's calls wait, and one that writes faster than the disk is held
-  up a little longer after. When the put-away file has no room for that, the
+  for the last moment of a hand-over, and one that writes faster than the disk is
+  held up a little longer. When the put-away file has no room for that, the
   relief is refused.
 - `/sys/module/virtax_host` is missing for a few milliseconds while the name
   changes hands. `/dev/virtax-*` never is.
