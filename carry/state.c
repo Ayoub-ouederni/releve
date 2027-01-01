@@ -242,7 +242,11 @@ static void carry_hold_back(struct carry_work *work)
 	smp_store_release(failed_at, work->told_failed_at);
 }
 
-/* Has every fault that waits for room under the limit look again: it would for a second at the most, or until told. */
+/*
+ * Has every fault that waits for room under the limit look again. It sleeps for
+ * a second unless told, and the module does not tell it that the limit was
+ * lifted, be it by the worker.
+ */
 static void carry_wake_writers(struct carry_engine *engine)
 {
 	atomic64_inc(engine->variable[CARRY_virtax_away_generation]);
@@ -341,7 +345,6 @@ static int carry_lift_limit(struct carry_work *work)
 	if (held + CARRY_LEAST_PAGES > highest)
 		return carry_not(work, -EAGAIN, "the machines hold more than they may, not put away yet");
 	smp_store_release(&carry_the(from, Away_keep, u64), min(held + CARRY_SPARE_PAGES, highest));
-	carry_wake_writers(from);
 	return 0;
 }
 
@@ -615,6 +618,7 @@ static int carry_pass_once(struct carry_work *work, u32 fail_at, u32 patience_us
 		error = carry_lift_limit(work);
 	if (error)
 		goto out;
+	carry_wake_writers(from);
 
 	mutex_lock(from_lock);
 	mutex_lock_nested(to_lock, SINGLE_DEPTH_NESTING);

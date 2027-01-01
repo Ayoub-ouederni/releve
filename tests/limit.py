@@ -8,15 +8,16 @@ For a host without machines: it gives the module put-away orders of its own,
 with files in DIRECTORY (on a disk), and leaves it with none.
 
     kept      reliefs while memory pours into the put-away file: what is held
-              goes over the limit by no more than a relief may lift it; and on a
-              slowed disk, where a relief may have to try again, the writer
-              never waits much longer than the disk makes it wait anyway
+              goes over the limit by no more than a relief may lift it; and the
+              writer is never left waiting while the disk has nothing to write
     full      the file full and the writer waiting for room: the relief is
               refused, and nothing is held over the limit
     idle      the file full, the memory too, and nobody writing: refused as well,
               as what is written meanwhile could not be put away after
     filling   the relief comes as the file fills up: once it is full, nothing is
               held over the limit
+    lifted    the worker lifts the limit, as a relief hands over, while the writer
+              waits for room: the relief has it go on, and is done at once
     after     with room again the writer goes on, a relief works, and every
               page reads as it was written last
     asked     a put-away turned on and off all along, as a worker may: each
@@ -38,7 +39,8 @@ from carried import PAGE, Made, get, pattern, put, releve
 
 MIB = 2**20 // PAGE
 KEEP = 64 * MIB
-# carry/state.c, CARRY_MOST_PAGES.
+# carry/state.c, CARRY_SPARE_PAGES and CARRY_MOST_PAGES.
+SHARE = 16 * MIB
 LIFT = 64 * MIB
 
 
@@ -79,24 +81,31 @@ class Writer:
 
 
 class Watch(threading.Thread):
-    """The most memory the module says it holds, asked all the time, and the longest the writer went without a page."""
+    """Asked all the time: the most memory the module says it holds; the longest the writer went without a page; and
+    the longest it did with nothing on its way to the disk under `where`, in milliseconds."""
 
-    def __init__(self, writer=None):
+    def __init__(self, writer=None, where="/"):
         super().__init__(daemon=True)
-        self.module, self.writer, self.most, self.longest, self.over = releve.Module(), writer, 0, 0, False
+        disk = os.stat(where).st_dev
+        self.module, self.writer, self.seen, self.over = releve.Module(), writer, [0, 0, 0], False
+        self.disk = open(f"/sys/dev/block/{os.major(disk)}:{os.minor(disk)}/inflight", encoding="ascii")
         self.start()
 
     def run(self):
-        seen, since = None, time.monotonic()
+        page, wrote = None, time.monotonic()
+        busy = wrote
         while not self.over:
-            self.most = max(self.most, self.module.held()["in_memory"] // PAGE)
-            if self.writer and (now := self.writer.written()) != seen:
-                self.longest = max(self.longest, time.monotonic() - since)
-                seen, since = now, time.monotonic()
+            held, now = self.module.held()["in_memory"] // PAGE, time.monotonic()
+            self.disk.seek(0)
+            if self.writer and self.writer.written() != page:
+                page, wrote, busy = self.writer.written(), now, now
+            elif int(self.disk.read().split()[1]):
+                busy = now
+            self.seen = [max(was, new) for was, new in zip(self.seen, (held, (now - wrote) * 1000, (now - busy) * 1000))]
             time.sleep(0.0005)
 
     def since(self):
-        was, self.most, self.longest = (self.most, self.longest * 1000), 0, 0
+        was, self.seen = self.seen, [0, 0, 0]
         return was
 
     def end(self):
@@ -136,20 +145,23 @@ def main():
             raise SystemExit(f"limit: the module does not take the order to put away in {path}: failure {failure}")
 
     class Late(releve.Carry):
-        """Hands over once the put-away file has no more than so much room."""
-        room = None
+        """Hands over once the put-away file has no more than so much room, or once something else is done."""
+        room = before = None
 
         def do(self, command):
             while self.room and command.startswith("hand-over") and module.held()["room"] // PAGE > self.room:
                 time.sleep(0.0005)
+            if Late.before and command.startswith("hand-over"):
+                before, Late.before = Late.before, None
+                before()
             return super().do(command)
 
     releve.Carry = Late
 
-    def relief(when_room_is=None):
+    def relief(when_room_is=None, say=lambda text: None):
         now, Late.room = releve.identity()["version"], when_room_is
         try:
-            releve.swap(next(path for version, path in modules.items() if version != now), say=lambda text: None)
+            releve.swap(next(path for version, path in modules.items() if version != now), say=say)
         except releve.Refused as refused:
             return str(refused)
 
@@ -157,19 +169,28 @@ def main():
         nonlocal writer
         order(paths[0], KEEP, 768 * MIB)
         writer = Writer(control, 512 * MIB, 1000)
-        watch = Watch(writer)
+        watch = Watch(writer, where)
+        refused, spells = [], ([], [])
         time.sleep(2)
-        alone, rests = watch.since()
-        refused = [why for why in (relief() for _ in range(8)) if why]
-        most, longest = watch.end()
+        for _ in range(8):
+            # In turns with as long without one.
+            spells[0].append(watch.since())
+            began = time.monotonic()
+            refused += [why for why in [relief()] if why]
+            lasted = time.monotonic() - began
+            spells[1].append(watch.since())
+            time.sleep(lasted)
+        spells[0].append(watch.end())
         writer.end(now=True)
+        (alone, rests, idle), (most, waits, left) = ([max(each) for each in zip(*spell)] for spell in spells)
         print(f"      {writer.written() // MIB} MiB written, 8 reliefs, {len(refused)} refused {refused[:1] or ''}")
         print(f"      held at most {alone // MIB} MiB without a relief and {most // MIB} with them; the limit is {KEEP // MIB}")
-        print(f"      the writer waited {rests:.0f} ms at most without a relief and {longest:.0f} with them")
+        print(f"      the writer waited {rests:.0f} ms at most without a relief and {waits:.0f} with them; "
+              f"with nothing on its way to the disk, {idle:.0f} and {left:.0f}")
         check("kept: reliefs are done while it writes", not refused and writer.written() > KEEP)
-        check("kept: over the limit by a relief's share at the most", most <= max(alone, KEEP) + LIFT + MIB, f"{most // MIB} MiB")
-        if slow:
-            check("kept: the writer waits for the disk, and not for a relief", longest <= 2 * rests + 250, f"{longest:.0f} ms")
+        check("kept: over the limit by a relief's share at the most",
+              most <= max(alone, KEEP) + (SHARE if slow else LIFT) + MIB, f"{most // MIB} MiB")
+        check("kept: the writer waits for the disk, and not for a relief", left <= max(2 * idle, 500), f"{left:.0f} ms")
         check("kept: every page as it was written last", not (wrong := writer.wrong()), f"{len(wrong)} pages")
         writer.region.remove()
         writer = None
@@ -201,6 +222,30 @@ def main():
         print(f"      {len(told)} reliefs as the file fills up, {len([why for why in told if why])} refused; "
               f"then held {', '.join(f'{one / MIB:.1f}' for one in held)} MiB")
         check("filling: nothing over the limit once it is full", max(held) <= KEEP, f"{max(held) / MIB:.1f} MiB")
+
+    def lifted():
+        nonlocal writer
+        said = []
+
+        def lift():
+            nonlocal writer
+            # Written from here on, so that it is behind the relay that it waits.
+            writer, seen = Writer(control, 256 * MIB, 1), -1
+            while not seen or seen != writer.written():
+                seen = writer.written()
+                time.sleep(0.2)
+            # It sleeps for a second from when it last looked, and the module leaves it asleep.
+            order(paths[1], releve.NO_LIMIT)
+
+        order(paths[1], releve.NO_LIMIT, 48 * MIB)
+        order(paths[1], KEEP)
+        Late.before = lift
+        why = relief(say=said.append)
+        writer.end()
+        check("lifted: the relief is done, and at once", not why and not any("not yet: hand" in one for one in said), f"{why} {said}")
+        check("lifted: every page as it was written last", not (wrong := writer.wrong()), f"{len(wrong)} pages")
+        writer.region.remove()
+        writer = None
 
     writer, slow = None, sys.argv[4:] == ["slow"]
     try:
@@ -240,6 +285,8 @@ def main():
 
         order("", releve.NO_LIMIT)
         filling()
+        lifted()
+        order("", releve.NO_LIMIT)
         over, undone, orders = threading.Event(), [], 0
         reliefs = threading.Thread(target=lambda: ([relief() for _ in range(12)], over.set()))
         reliefs.start()
