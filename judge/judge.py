@@ -10,7 +10,8 @@ each of them has gone once round all its memory. In every spell:
                     writing its memory, checks each page it reads back, and
                     notes each time it was held up;
     beside them     a machine is captured, cloned, asked something,
-                    hibernated, woken, stopped and removed, over and over.
+                    hibernated, woken, stopped and removed, over and over
+                    (unless they are to be left --alone).
 
 What a relief costs is the difference between the two kinds, and what the
 relay measured itself: how long an access to memory waited at its gate.
@@ -33,6 +34,7 @@ RELEVE = os.path.join(HERE, "..", "releve")
 IMAGE, NAME = "docker.io/library/busybox:1.37", "releve-judge"
 STILL_MIB, RING_MIB = 64, 32
 ROUNDS = 4
+LONG_NS = 16 << 20    # a hold of this length or more is told on its own, with what went on then
 # Its command ends when it is asked to, so that stopping a machine takes no wait.
 IDLE = ["sh", "-c", "trap exit TERM; while :; do sleep 3600 & wait; done"]
 # What a kernel's taint says when something went wrong in it, and not when a module is only from elsewhere.
@@ -73,7 +75,7 @@ class Machines:
         first = self.keep("machine", self.create(disk, "--cpus", 1, "--memory", memory, name=f"{NAME}-0", command=IDLE))
         vx("machine", "fs", "write", first, "/witness", "--input", os.path.join(HERE, "witness"), "--mode", "755")
         vx("machine", "exec", first, "--", "sh", "-c",
-           f"(setsid /witness /told {STILL_MIB} {RING_MIB} 1000 40 >/dev/null 2>&1 &)")
+           f"(setsid /witness /run/told {STILL_MIB} {RING_MIB} 1000 40 >/dev/null 2>&1 &)")
         time.sleep(2)
         self.point, self.boot = self.capture(first)
         self.keep("point", self.point)
@@ -106,8 +108,12 @@ class Machines:
         """Reads its witness's file. On a host with more to do than it can, that takes more than one go."""
         until, wrong = time.monotonic() + 30, None
         while time.monotonic() < until:
+            asked = time.time()
             try:
-                return told.read(vx("machine", "fs", "read", machine, "/told", data=True))
+                one = told.read(vx("machine", "fs", "read", machine, "/run/told", data=True))
+                # Its clock against the host's, to some ten milliseconds: it told the time while it was read.
+                one["ahead"] = one["now"] / 1e9 - (asked + time.time()) / 2
+                return one
             except ValueError as error:
                 wrong = error
             except (Failed, subprocess.TimeoutExpired) as error:
@@ -156,14 +162,14 @@ class Life(threading.Thread):
         self.machines, self.over, self.steps = machines, threading.Event(), []
 
     def step(self, name, what, *words):
-        began, wrong = time.monotonic(), None
+        began, wrong, machine = time.monotonic(), None, next((word for word in words if isinstance(word, str)), None)
         try:
             return what(*words)
         except (Failed, subprocess.TimeoutExpired, ValueError) as error:
             wrong = f"{name}: {error}"
             raise
         finally:
-            self.steps.append((name, began, time.monotonic(), wrong))
+            self.steps.append((name, began, time.monotonic(), wrong, machine))
 
     def advances(self, machine):
         before = self.machines.witness(machine)
@@ -197,7 +203,8 @@ class Life(threading.Thread):
     def end(self, reliefs):
         """What was done, and what of it while there were reliefs: `reliefs` says from when to when."""
         self.over.set()
-        self.join()
+        if self.ident:
+            self.join()
         under = [step for step in self.steps if any(step[1] < end and step[2] > start for start, end in reliefs)]
         beside = [step for step in self.steps if step not in under]
         return {kind: {"steps": len(steps), "failed": [step[3] for step in steps if step[3]],
@@ -211,6 +218,26 @@ def longest_us(a, b):
     if b["holds"] - a["holds"] <= told.HOLDS:
         return max((took for at, took in b["hold"] if at >= a["now"]), default=20000) / 1000
     return told.shortest(max(at for at in range(told.LENGTHS) if b["lengths"][at] > a["lengths"][at])) / 1000
+
+
+def long_holds(before, after):
+    """The longest holds of a spell: which machine, when by the host's clock, how long. Those its witness still has."""
+    return [{"machine": at, "at": hold[0] / 1e9 - b["ahead"], "ms": round(hold[1] / 1e6, 1)}
+            for at, (a, b) in enumerate(zip(before, after)) for hold in b["hold"] if hold[0] >= a["now"] and hold[1] >= LONG_NS]
+
+
+def told_apart(holds, swaps, steps, machines, began):
+    """Beside each long hold, what the host was doing then: the relief under way, how far it was, and what was done to machines."""
+    wall = time.time() - time.monotonic()
+    for hold in holds:
+        start, end = hold["at"], hold["at"] + hold["ms"] / 1000
+        for number, (since, until, _) in enumerate(swaps):
+            if since + wall < end and until + wall > start:
+                hold["relief"], hold["relief_began_ms_before"] = number, round((start - since - wall) * 1000)
+        hold["meanwhile"] = [name + (" of this machine" if on == machines[hold["machine"]] else "")
+                             for name, since, until, _, on in steps if since + wall < end and until + wall > start]
+        hold["at"] = round(start - began, 3)
+    return sorted(holds, key=lambda hold: -hold["ms"])
 
 
 def between(before, after):
@@ -318,7 +345,7 @@ def put_back(began, modules, say):
     say(f"the {was['version']} this host had is not at hand: it is left with {now['version']}")
 
 
-def judge(count, swaps, modules, memory, seed, out, say=lambda text: print(text, flush=True)):
+def judge(count, swaps, modules, memory, seed, out, alone=False, say=lambda text: print(text, flush=True)):
     began = status()
     if subprocess.run(["gcc", "-O2", "-static", "-o", f"{HERE}/witness", f"{HERE}/witness.c"]).returncode:
         raise Failed("the witness does not compile: it takes gcc and libc's static library")
@@ -326,7 +353,7 @@ def judge(count, swaps, modules, memory, seed, out, say=lambda text: print(text,
     chance = random.Random(seed)
     machines = life = look = before = None
     result = {"when": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"), "host": host(),
-              "asked": {"machines": count, "swaps": swaps, "memory": memory, "seed": seed}, "began": began}
+              "asked": {"machines": count, "swaps": swaps, "memory": memory, "seed": seed, "alone": alone}, "began": began}
     try:
         machines = Machines(say)
         machines.start(count, memory)
@@ -336,11 +363,14 @@ def judge(count, swaps, modules, memory, seed, out, say=lambda text: print(text,
         say("waiting until each has gone round its memory once")
         settled = machines.settle()
         rounds = min(ROUNDS, swaps)
-        say(f"{swaps} reliefs one after another in {rounds} spells, and as long without any, with life beside them")
-        done, refused, reliefs, looks = [], [], [], {"with": [], "without": []}
+        say(f"{swaps} reliefs one after another in {rounds} spells, and as long without any, "
+            + ("and nothing else" if alone else "with life beside them"))
+        done, refused, reliefs, looks, holds, each = [], [], [], {"with": [], "without": []}, {"with": [], "without": []}, []
+        began_at = time.time()
         now = began["loaded"]["build_id"]
         life = Life(machines)
-        life.start()
+        if not alone:
+            life.start()
         look = machines.witnesses()
         for at in range(rounds):
             for kind in ("with", "without") if at % 2 == 0 else ("without", "with"):
@@ -350,19 +380,23 @@ def judge(count, swaps, modules, memory, seed, out, say=lambda text: print(text,
                 else:
                     for _ in range(swaps * at // rounds, swaps * (at + 1) // rounds):
                         path = chance.choice([path for path, build in modules.items() if build != now] or list(modules))
+                        asked = time.monotonic()
                         try:
                             done.append(swap(path))
                             now = done[-1]["after"]["build_id"]
+                            each.append((asked, time.monotonic(), done[-1]))
                         except Failed as error:
                             refused.append(str(error))
                             now = status()["loaded"]["build_id"]
                     reliefs.append((since, time.monotonic()))
                     say(f"   {len(done) + len(refused)} asked for, {len(done)} done, {len(refused)} refused")
                 before, look = look, machines.witnesses()
+                holds[kind] += long_holds(before, look)
                 looks[kind].append(between(before, look))
         lasted = sum(end - start for start, end in reliefs)
         held_after = status()["holds"]
         lived = life.end(reliefs)
+        holds = {kind: told_apart(found, each, life.steps, machines.ids, began_at) for kind, found in holds.items()}
 
     finally:
         if life and life.is_alive():
@@ -399,6 +433,7 @@ def judge(count, swaps, modules, memory, seed, out, say=lambda text: print(text,
         "calls_waited": {"calls": sum(one["gates"]["calls_waited"] for one in done),
                          "longest_ms": round(max((one["gates"]["call_longest_ns"] for one in done), default=0) / 1e6, 2)},
         "settled_first": settled, "reads_tried_again": machines.unanswered, "with": spell(looks["with"]), "without": spell(looks["without"]), "life": lived,
+        "holds_over_16_ms": {kind: {"how_many": len(found), "longest": found[:100]} for kind, found in holds.items()},
         "memory_mib": {"held_for_machines": holding["in_memory"] >> 20, "held_after_reliefs": held_after["in_memory"] >> 20,
                        "free_before_machines": free, "free_with_machines": with_machines, "free_once_they_are_gone": gone,
                        "used_before_machines": used, "used_once_they_are_gone": still_used,
@@ -451,6 +486,11 @@ def report(result):
         f"  longest a machine was held up      {max(with_['longest_us']) / 1000:9.2f} ms {max(without['longest_us']) / 1000:9.2f} ms",
         f"  the same, median of the machines   {middle(with_['longest_us']) / 1000:9.2f} ms {middle(without['longest_us']) / 1000:9.2f} ms"]
     lines += [f"  holds over {us / 1024:g} ms, each second    {rate(with_, us):12.3f} {rate(without, us):12.3f}" for us in (512, 1024, 4096, 16384)]
+    for kind, found in result["holds_over_16_ms"].items():
+        for hold in found["longest"][:3]:
+            lines += [f"    {hold['ms']:.0f} ms {kind} reliefs, in machine {hold['machine']}"
+                      + (f", {hold['relief_began_ms_before']} ms after one began" if "relief" in hold else "")
+                      + (f", during: {', '.join(hold['meanwhile'])}" if hold["meanwhile"] else "")]
     if not result["settled_first"]:
         lines += ["  (the machines were still slow from their start when this began)"]
     lines += ["", "  everything held" if right(result) else "  NOT everything held: see the file"]

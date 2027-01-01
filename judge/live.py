@@ -37,7 +37,7 @@ class Watched(threading.Thread):
         self.start()
 
     def run(self):
-        said = subprocess.Popen(["vx", "machine", "exec", self.machine, "--no-terminal", "--", "/witness", "/told"],
+        said = subprocess.Popen(["vx", "machine", "exec", self.machine, "--no-terminal", "--", "/witness", "/run/told"],
                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
         before = None
         for line in said.stdout:

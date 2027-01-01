@@ -227,5 +227,8 @@ had just turned off. The authors' own suite showed it.)
   the disk pays for what it was let write: it is held up until that is put away.
   On a disk slowed to 60 MiB a second, the longest it went without a page written
   was 85 ms with reliefs and 43 without; on one slowed to 24 MiB a second, where
-  each relief had to try again, 319 ms and 307. Calls wait for the writes under
+  each relief had to try again, 319 ms and 307. The most seen: 831 ms with and
+  226 without on the real server's SSDs, with 40 ms added to each write, and 1,041
+  and 434 on a GitHub runner's disk, with 5. The disk was busy all that time: with
+  nothing on its way there, 41 ms at the most. Calls wait for the writes under
   way, 8 MiB at the most.

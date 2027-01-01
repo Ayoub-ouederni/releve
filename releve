@@ -416,7 +416,7 @@ def judge(options):
     if len(modules) < 2:
         raise Refused("two modules at least are needed to change between: `releve fetch` gets the official ones")
     try:
-        return judging.judge(options.machines, options.swaps, modules, options.memory, options.seed, options.out)
+        return judging.judge(options.machines, options.swaps, modules, options.memory, options.seed, options.out, options.alone)
     except judging.Failed as error:
         raise Refused(error) from error
 
@@ -467,6 +467,7 @@ def main():
     one.add_argument("--machines", type=int, default=10)
     one.add_argument("--swaps", type=int, default=100)
     one.add_argument("--memory", default="256M", help="of each machine")
+    one.add_argument("--alone", action="store_true", help="nothing beside them: no captures, clones or hibernations meanwhile")
     one.add_argument("--seed", type=int, default=1, help="which module comes after which")
     one.add_argument("--out", default=f"{HERE}/results")
     one.add_argument("modules", nargs="*", help="modules to change between (default: all of modules/)")

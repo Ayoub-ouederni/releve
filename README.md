@@ -16,12 +16,18 @@ out differently.
 $ sudo rmmod virtax_host
 rmmod: ERROR: Module virtax_host is in use
 
-$ sudo ./releve swap modules/0.1.29/virtax_host.ko
-the relay stands before 0.1.22: 5 files, 9 mappings; 479 tasks looked at, none is in it by another way
-0.1.29 is loaded as virtax_host, from modules/0.1.29/virtax_host.ko
-4 memories, 4 regions, 5 layers handed over, 4 regions written anew; the machines' gate was shut 6 us
-0.1.22 is unloaded, the relay is gone; virtax_host is 0.1.29 (402978ab9188), 457 ms in all
+$ sudo ./releve swap modules/0.1.30/virtax_host.ko
+the relay stands before 0.1.22: 11 files, 21 mappings; 803 tasks looked at, none is in it by another way
+0.1.30 is loaded as virtax_host, from modules/0.1.30/virtax_host.ko
+10 memories, 10 regions, 11 layers handed over, 10 regions written anew; the machines' gate was shut 24 us
+0.1.22 is unloaded, the relay is gone; virtax_host is 0.1.30 (953da16b95fc), 392 ms in all
 ```
+
+![Ten running machines, and the module changed under them](docs/live.png)
+
+*Ten machines on a real server, a line each, filmed from
+[`judge/live.py`](judge/live.py): blue while their memory was 0.1.22's, orange once
+it was 0.1.30's. A bar is what a machine did in a tenth of a second.*
 
 ## Why
 
@@ -31,8 +37,8 @@ replaced while a machine runs: every mapping and every open file points into it.
 On a cluster, `virtax-install up` drains the worker first. On one server, it
 says no:
 
-> worker 'worker-0' cannot be updated: it has 2 machine(s) on it […] Stop or
-> hibernate those machines first
+> the cluster's only worker has to change and runs machines, which have nowhere to
+> move […] first: stop or hibernate its machines
 
 It changes often: each release from 0.1.24 to 0.1.28, five in three days of
 December, had another source for it. (0.1.29 and 0.1.30 have 0.1.28's.)

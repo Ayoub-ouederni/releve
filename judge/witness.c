@@ -15,7 +15,8 @@
  *
  * usage: witness FILE STILL_MIB RING_MIB [SLEEP_US [STEPS]]
  *        witness FILE
- * FILE holds a struct told, always up to date; `releve` reads it. Without
+ * FILE holds a struct told, always up to date; `releve` reads it. It is to be in
+ * memory (/run): on a disk, its own write-back would hold the witness up. Without
  * sizes, says what another one wrote there, every 50 ms, for judge/live.py:
  * the clock, its steps, its bad pages, the longest hold since this began, in ns.
  */

@@ -1,7 +1,8 @@
 # The authors' own suite, with reliefs under it
 
-`worker/kernel/tests/memory` of Virtax 0.1.28, on the official module, left alone
-or changed between 0.1.27 and 0.1.28 all along ([`tests/official_suite.sh`](../tests/official_suite.sh)).
+`worker/kernel/tests/memory` of Virtax, on the official module, left alone or
+changed between two releases all along: 0.1.27 and 0.1.28, with 0.1.28's suite, and
+in the last rows 0.1.27 and 0.1.30, with 0.1.30's ([`tests/official_suite.sh`](../tests/official_suite.sh)).
 29 of its 135 tests need a module built with test hooks, and are left out by the
 authors' own list. That leaves 106. On GitHub's x86-64 runners, Linux
 7.0.0-1020-azure, each time once without reliefs and once with:
@@ -17,8 +18,9 @@ authors' own list. That leaves 106. On GitHub's x86-64 runners, Linux
 | 9090506 | 106 | 424 | 3 | 106 |
 | 30fa381 | 106 | 390 | 20 | 106 |
 | 0e13a18 | 105 | 424 | 20 | 106 |
-| **b8674f1, as it is now** | 106 | 440 | 2 | 105 |
-| **the same, again** | 106 | 428 | 1 | 105 |
+| b8674f1 | 106 | 440 | 2 | 105 |
+| the same, again | 106 | 428 | 1 | 105 |
+| **the same, with 0.1.30** | 106 | 427 | 0 | 106 |
 
 - **The first two rows** are from before the first three repairs below, and the
   first from before the runner had what two tests ask of a machine: four threads,
