@@ -29,10 +29,11 @@ jobs:
           done
           ls boot usr/src
       - name: The relay and the official modules, for that kernel
-        # In a newer Ubuntu, whose C library the kernel's own build tools ask for.
+        # With the compiler the kernel was built with, in a newer Ubuntu, whose C library its build tools ask for.
         run: |
-          docker run --rm -v $HOME/kernel:$HOME/kernel -v $PWD:$PWD -w $PWD -e DEBIAN_FRONTEND=noninteractive ubuntu:26.04 bash -ec "
-            apt-get update -qq && apt-get install -y -qq make gcc python3 ca-certificates kmod binutils dpkg-dev dwarves libelf1 >/dev/null
+          gcc=$(grep -ho 'CONFIG_CC_VERSION_TEXT=.*gcc-[0-9]*' ~/kernel/boot/config-* | grep -o 'gcc-[0-9]*')
+          docker run --rm -v $HOME/kernel:$HOME/kernel -v $PWD:$PWD -w $PWD -e DEBIAN_FRONTEND=noninteractive ubuntu:devel bash -ec "
+            apt-get update -qq && apt-get install -y -qq make $gcc gcc python3 ca-certificates kmod binutils dpkg-dev dwarves libelf1 >/dev/null
             headers=\$(ls -d $HOME/kernel/usr/src/linux-headers-*-generic)
             make -C carry KERNELDIR=\$headers
             RELEVE_HEADERS=\$headers ./releve fetch 0.1.22 0.1.24 0.1.27 0.1.30

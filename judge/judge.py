@@ -432,7 +432,7 @@ def judge(count, swaps, modules, memory, seed, out, alone=False, say=lambda text
         except Failed as error:
             say(f"the host is not put back: {error}")
 
-    faults = [one["gates"]["fault_longest_ns"] / 1000 for one in done]
+    waits = [one["gates"]["fault_longest_ns"] / 1000 for one in done]
     shut = [one["handover"]["faults_shut_ns"] / 1000 for one in done]
     calls = [one["handover"]["calls_shut_us"] / 1000 for one in done]
     hops = {}
@@ -443,7 +443,7 @@ def judge(count, swaps, modules, memory, seed, out, alone=False, say=lambda text
         "swaps": {"asked": swaps, "done": len(done), "refused": refused, "seconds": round(lasted, 1), "hops": hops,
                   "regions_written_anew": sum(one["handover"]["reshaped"] for one in done),
                   "whole_ms": [one["times"]["whole_ms"] for one in done]},
-        "gate_us": {"shut": [round(us, 2) for us in shut], "longest_wait": [round(us, 1) for us in faults],
+        "gate_us": {"shut": [round(us, 2) for us in shut], "longest_wait": [round(us, 1) for us in waits],
                     "accesses_that_waited": sum(one["gates"]["faults_waited"] for one in done)},
         "calls_gate_ms": [round(ms, 2) for ms in calls],
         # Closed for nothing, when somebody inside did not leave in time: how often, and the longest of it.
@@ -454,7 +454,7 @@ def judge(count, swaps, modules, memory, seed, out, alone=False, say=lambda text
                          "longest_ms": round(max((one["gates"]["call_longest_ns"] for one in done), default=0) / 1e6, 2)},
         "settled_first": settled, "reads_tried_again": machines.unanswered, "with": spell(looks["with"]), "without": spell(looks["without"]), "life": lived,
         "holds_over_16_ms": {kind: {"how_many": len(found), "longest": found[:100]} for kind, found in holds.items()},
-        # Touches that went to the module, and not to a page already mapped: of all machines, and those that waited for a disk.
+        # Page faults of the programs that run the machines: a touch of a page already mapped makes none. And those that waited for a disk.
         "faults": {kind: {"all": sum(all_ for all_, _ in found), "major": sum(major for _, major in found)} for kind, found in faulted.items()},
         "memory_mib": {"held_for_machines": holding["in_memory"] >> 20, "held_after_reliefs": held_after["in_memory"] >> 20,
                        "free_before_machines": free, "free_with_machines": with_machines, "free_once_they_are_gone": gone,
@@ -495,7 +495,7 @@ def report(result):
         *(f"  the host without machines, {who:8} {memory['used_before_machines'][who]} MiB before, {memory['used_once_they_are_gone'][who]} MiB after"
           for who in ("kernel", "programs")),
         f"  pages read back and checked        {with_['pages_checked']:,}, {with_['bad_pages']} bad",
-        f"  touches that went to the module    {result['faults']['with']['all']:,} under reliefs, {result['faults']['without']['all']:,} without",
+        f"  page faults of their programs      {result['faults']['with']['all']:,} under reliefs, {result['faults']['without']['all']:,} without",
         *([f"  memory on disk meanwhile           {min(memory['put_away']['at_reliefs'], default=0)} to {max(memory['put_away']['at_reliefs'], default=0)} MiB"]
           if memory["put_away"]["limit"] else []),
         f"  captures, clones, hibernations...  {lived['steps']} steps under reliefs, {len(lived['failed'])} failed",
