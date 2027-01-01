@@ -14,7 +14,10 @@
  *           each length there were, in eighths of a doubling from 1 us on.
  *
  * usage: witness FILE STILL_MIB RING_MIB [SLEEP_US [STEPS]]
- * FILE holds a struct told, always up to date; `releve` reads it.
+ *        witness FILE
+ * FILE holds a struct told, always up to date; `releve` reads it. Without
+ * sizes, says what another one wrote there, every 50 ms, for judge/live.py:
+ * the clock, its steps, its bad pages, the longest hold since this began, in ns.
  */
 #include <fcntl.h>
 #include <stdint.h>
@@ -79,8 +82,31 @@ static uint64_t wrong(const uint64_t *page, uint64_t number)
 	return bad;
 }
 
+static int follow(const char *file)
+{
+	int fd = open(file, O_RDONLY);
+	const struct told *told = mmap(0, sizeof(*told), PROT_READ, MAP_SHARED, fd, 0);
+	uint64_t seen, longest = 0;
+
+	if (fd < 0 || told == MAP_FAILED)
+		return 1;
+	for (seen = told->holds;; usleep(50000)) {
+		uint64_t holds = __atomic_load_n(&told->holds, __ATOMIC_ACQUIRE);
+
+		for (; seen < holds; seen++)
+			if (told->hold[seen % HOLDS].took > longest)
+				longest = told->hold[seen % HOLDS].took;
+		if (printf("%llu %llu %llu %llu\n", (unsigned long long)clock_ns(CLOCK_MONOTONIC), (unsigned long long)told->steps,
+			   (unsigned long long)(told->still_bad + told->ring_bad), (unsigned long long)longest) < 0 || fflush(stdout))
+			return 0;
+	}
+}
+
 int main(int argc, char **argv)
 {
+	if (argc == 2)
+		return follow(argv[1]);
+
 	uint64_t still_pages = strtoull(argv[2], 0, 0) * 256, ring_pages = strtoull(argv[3], 0, 0) * 256;
 	uint64_t sleep_ns = (argc > 4 ? strtoull(argv[4], 0, 0) : 1000) * 1000;
 	uint64_t steps = argc > 5 ? strtoull(argv[5], 0, 0) : 100;

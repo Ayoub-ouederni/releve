@@ -34,8 +34,8 @@ says no:
 > worker 'worker-0' cannot be updated: it has 2 machine(s) on it […] Stop or
 > hibernate those machines first
 
-The module's source changed five times between 26 and 29 December alone (0.1.22,
-0.1.24, 0.1.25, 0.1.26, 0.1.27).
+It changes often: each release from 0.1.24 to 0.1.28, five in three days of
+December, had another source for it. (0.1.29 and 0.1.30 have 0.1.28's.)
 
 Some words, as they are used here: a **relief** is one such change. The **relay**
 is the second module, loaded while it lasts. A **gate** is where the relay can
@@ -78,7 +78,7 @@ It takes:
 
 - a server that runs Virtax ([one is enough](https://docs.virtax.dev/setup/one-server)),
   on x86-64 or arm64, with one of the releases known here: 0.1.22, 0.1.24 to
-  0.1.29. `./releve status` says which is loaded.
+  0.1.30. `./releve status` says which is loaded.
 - a kernel that takes unsigned modules (Secure Boot off) and was built with
   `CONFIG_KALLSYMS_ALL`, as Debian's, Ubuntu's and Fedora's are; and its headers.
 - `make`, `gcc`, `dpkg-deb` and `sudo`. For the measures, also libc's static
@@ -89,7 +89,7 @@ It takes:
 make -C carry                 # the relay, for the running kernel
 ./releve fetch                # official releases of the module, checked and built, in modules/
 sudo ./releve status
-sudo ./releve swap modules/0.1.29/virtax_host.ko
+sudo ./releve swap modules/0.1.30/virtax_host.ko
 ```
 
 It is refused, with everything as before, when something is not as it must be; and
@@ -101,11 +101,12 @@ whatever machines are there, and the release the host had is put back at the end
 Run them as the user whose `vx` works:
 
 ```sh
-judge/one.py modules/0.1.22/virtax_host.ko modules/0.1.29/virtax_host.ko   # one relief under four machines, shown
+judge/live.py                                                              # ten machines, watched live while you change it
+judge/one.py modules/0.1.22/virtax_host.ko modules/0.1.30/virtax_host.ko   # one relief under four machines, shown
 ./releve judge --machines 10 --swaps 100                                   # a hundred under ten, measured
 ```
 
-The second starts one machine and nine clones of it. In each, a small program never
+The last starts one machine and nine clones of it. In each, a small program never
 stops reading, checking and writing its memory, and notes every time it was held
 up. Then come a hundred reliefs, between random releases, while machines beside
 them are captured, cloned, hibernated and woken. They come in four spells, in
@@ -196,7 +197,7 @@ and `vx` for the machines the measures run on.
 
 | what is claimed | how it is checked |
 |---|---|
-| every hop keeps every page | [`tests/hops.sh`](tests/hops.sh): the 42 hops between seven releases, looked at page by page |
+| every hop keeps every page | [`tests/hops.sh`](tests/hops.sh): the 56 hops between eight releases, looked at page by page |
 | the tests are not blind | [`tests/blind.sh`](tests/blind.sh): the relay gets one thing wrong on purpose, four times; each must be seen |
 | nobody is left in the old code | [`tests/blocked.py`](tests/blocked.py): a fault and a call stopped *inside* the old module with the authors' own test hooks; the relief must be refused, then succeed. Again with the kernel's function_graph tracer on, which hides return addresses |
 | a busy server does not stop it | [`tests/busy.sh`](tests/busy.sh): a task that never gives its processor up, in a program, in the kernel, in a guest |
@@ -210,10 +211,10 @@ and `vx` for the machines the measures run on.
 
 - It replaces the module, not the whole of a release. `virtax-install up` still
   refuses a single server that carries machines.
-- Known releases only: 0.1.22 and 0.1.24 to 0.1.29. Another is refused before
+- Known releases only: 0.1.22 and 0.1.24 to 0.1.30. Another is refused before
   anything is done.
-- Linux 7.0 only, on four processors at most: no other kernel and no larger
-  machine has been tried.
+- Linux 7.0 only, on eight processors at most, with one socket: no other kernel
+  and no larger machine has been tried.
 - A relief takes half a second, but begins with a wait of the kernel's own
   (`synchronize_rcu_tasks`), which a program busy with nothing but long system
   calls can make last tens of seconds. Machines run on meanwhile.
@@ -232,7 +233,8 @@ and `vx` for the machines the measures run on.
 
 `layouts/make.py` reads the packages of all the releases and writes
 `carry/layouts.h` anew; the version goes in `KNOWN`, in `releve`. A release with
-the same structures and variables, such as 0.1.29, needs no more. A structure
+the same structures and variables, such as 0.1.30, which came out on the last
+day but one of the hackathon, needs no more. A structure
 other than `Region` that changes stops `make.py`. A new variable is refused by
 the relay until `carry/carry.h` says what it is: moved, empty when the gates are
 shut, or each module's own.

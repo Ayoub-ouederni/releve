@@ -200,7 +200,7 @@ class Undo(contextlib.AbstractContextManager):
 
 
 # The releases carry/layouts.h has. Others are refused before anything is done; README.md says how one is added.
-KNOWN = ("0.1.22", "0.1.24", "0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29")
+KNOWN = ("0.1.22", "0.1.24", "0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30")
 
 
 def can_be_done(before, new, relay):

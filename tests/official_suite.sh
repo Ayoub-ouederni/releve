@@ -17,7 +17,7 @@
 # One of them that fails may leave its program waiting for ever: they get
 # twenty-five minutes, more than twice what they take.
 cd "$(dirname "$0")/.." || exit 1
-version=0.1.28 source=$PWD/modules/source target=$PWD/modules/target
+version=0.1.30 source=$PWD/modules/source target=$PWD/modules/target
 suite=$PWD/modules/memory-suite
 case $1 in
 build)

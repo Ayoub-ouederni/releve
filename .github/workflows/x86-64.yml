@@ -23,15 +23,15 @@ jobs:
       - name: Every hop
         run: sudo insmod modules/0.1.27/virtax_host.ko && sudo tests/hops.sh
       - name: A task that never gives its processor up
-        run: sudo tests/busy.sh modules/0.1.27/virtax_host.ko modules/0.1.29/virtax_host.ko relay-tests.ko
+        run: sudo tests/busy.sh modules/0.1.27/virtax_host.ko modules/0.1.30/virtax_host.ko relay-tests.ko
       - name: Stopped at each step
-        run: sudo tests/refusals.sh modules/0.1.22/virtax_host.ko modules/0.1.29/virtax_host.ko
+        run: sudo tests/refusals.sh modules/0.1.22/virtax_host.ko modules/0.1.30/virtax_host.ko
       - name: Killed at any moment
-        run: sudo tests/killed.sh modules/0.1.22/virtax_host.ko modules/0.1.29/virtax_host.ko 40
+        run: sudo tests/killed.sh modules/0.1.22/virtax_host.ko modules/0.1.30/virtax_host.ko 40
       - name: A task stopped inside the old module
-        run: sudo tests/blocked.py modules/hooked/0.1.27/virtax_host.ko modules/0.1.29/virtax_host.ko relay-tests.ko
+        run: sudo tests/blocked.py modules/hooked/0.1.27/virtax_host.ko modules/0.1.30/virtax_host.ko relay-tests.ko
       - name: The same, with its return addresses off its stack (function_graph)
-        run: sudo tests/blocked.py modules/hooked/0.1.27/virtax_host.ko modules/0.1.29/virtax_host.ko relay-tests.ko traced
+        run: sudo tests/blocked.py modules/hooked/0.1.27/virtax_host.ko modules/0.1.30/virtax_host.ko relay-tests.ko traced
       - name: The put-away limit
         run: sudo tests/limit.py /var/tmp $PWD/modules/0.1.27/virtax_host.ko $PWD/modules/0.1.28/virtax_host.ko
       - name: The put-away limit, on a slower disk

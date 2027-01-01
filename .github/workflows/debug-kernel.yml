@@ -41,7 +41,7 @@ jobs:
       - name: The relay and the official modules, for that kernel
         run: |
           make -C carry KERNELDIR=$HOME/linux
-          RELEVE_HEADERS=$HOME/linux ./releve fetch 0.1.22 0.1.24 0.1.27 0.1.29
+          RELEVE_HEADERS=$HOME/linux ./releve fetch 0.1.22 0.1.24 0.1.27 0.1.30
       - name: On that kernel
         run: |
           export PATH=$HOME/vng/bin:$PATH

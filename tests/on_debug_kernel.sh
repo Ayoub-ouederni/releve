@@ -8,7 +8,7 @@ part() { echo "== $1"; shift; "$@" || { bad=1; echo "== FAILED: $*"; }; }
 mount -t debugfs debug /sys/kernel/debug 2>/dev/null
 dmesg -C
 insmod modules/0.1.27/virtax_host.ko || exit 1
-first=modules/0.1.22/virtax_host.ko last=modules/0.1.29/virtax_host.ko
+first=modules/0.1.22/virtax_host.ko last=modules/0.1.30/virtax_host.ko
 part "hops" tests/hops.sh $first modules/0.1.24/virtax_host.ko $last
 part "refusals" tests/refusals.sh $first $last
 part "kills" tests/killed.sh $first $last 25

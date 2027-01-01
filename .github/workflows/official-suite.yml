@@ -22,11 +22,11 @@ jobs:
           rustup toolchain install 1.100 --profile minimal
           curl -fsSL https://ziglang.org/download/0.17.1/zig-x86_64-linux-0.17.1.tar.xz | sudo tar -xJ -C /opt
           echo /opt/zig-x86_64-linux-0.17.1 >> $GITHUB_PATH
-      - run: make -C carry && ./releve fetch 0.1.27 0.1.28 && tests/official_suite.sh build
+      - run: make -C carry && ./releve fetch 0.1.27 0.1.30 && tests/official_suite.sh build
       - name: The suite, ${{ matrix.reliefs }} reliefs
         run: |
-          sudo insmod modules/0.1.28/virtax_host.ko
-          sudo tests/official_suite.sh ${{ matrix.reliefs }} $PWD/suite.log modules/0.1.27/virtax_host.ko modules/0.1.28/virtax_host.ko
+          sudo insmod modules/0.1.30/virtax_host.ko
+          sudo tests/official_suite.sh ${{ matrix.reliefs }} $PWD/suite.log modules/0.1.27/virtax_host.ko modules/0.1.30/virtax_host.ko
           grep -E "panicked" -A2 suite.log | cut -c1-300 || true
           cat suite.log.refused 2>/dev/null | sort | uniq -c || true
           sudo dmesg | grep -E "BUG|WARNING|Oops|Call Trace" || echo "the kernel said nothing"

@@ -217,7 +217,7 @@ had just turned off. The authors' own suite showed it.)
   off. Distribution kernels do not have it.
 - **Kernels.** Tried on Linux 7.0 (Ubuntu's, x86-64 and arm64, and one built with
   KASAN) and nothing else. It needs `CONFIG_KALLSYMS_ALL`, and does not build
-  without. PREEMPT_RT, more than one NUMA node and more than four processors have
+  without. PREEMPT_RT, more than one NUMA node and more than eight processors have
   not been tried.
 - **`/sys/module/virtax_host` is missing** for the few milliseconds between the
   old module giving up its name and the new one taking it. `/dev/virtax-*` never
