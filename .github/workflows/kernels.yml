@@ -1,0 +1,46 @@
+# The relay on other kernels than Ubuntu's 7.0: each a build of kernel.org's own
+# sources by Ubuntu, started in a virtual machine. Virtax asks for 6.17 or later.
+name: kernels
+on:
+  push:
+    paths: ["carry/**", ".github/workflows/kernels.yml"]
+  workflow_dispatch:
+concurrency: { group: "${{ github.workflow }}", cancel-in-progress: true }
+jobs:
+  on:
+    strategy:
+      fail-fast: false
+      matrix:
+        linux: [v6.17, v6.18, v7.1, v7.4]
+    name: Linux ${{ matrix.linux }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools, and the kernel
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq qemu-system-x86 busybox-static >/dev/null
+          python3 -m venv ~/vng && ~/vng/bin/pip -q install virtme-ng
+          sudo chmod 666 /dev/kvm
+          from=https://kernel.ubuntu.com/mainline/${{ matrix.linux }}/amd64
+          mkdir ~/kernel && cd ~/kernel
+          for deb in $(curl -fsSL $from/ | grep -o 'href="[^"]*\.deb"' | cut -d'"' -f2 | sort -u); do
+            curl -fsSLO "$from/$deb" && dpkg-deb -x "$deb" . && rm "$deb"
+          done
+          ls boot usr/src
+      - name: The relay and the official modules, for that kernel
+        # In a newer Ubuntu, whose C library the kernel's own build tools ask for.
+        run: |
+          docker run --rm -v $HOME/kernel:$HOME/kernel -v $PWD:$PWD -w $PWD -e DEBIAN_FRONTEND=noninteractive ubuntu:26.04 bash -ec "
+            apt-get update -qq && apt-get install -y -qq make gcc python3 ca-certificates kmod binutils dpkg-dev dwarves libelf1 >/dev/null
+            headers=\$(ls -d $HOME/kernel/usr/src/linux-headers-*-generic)
+            make -C carry KERNELDIR=\$headers
+            RELEVE_HEADERS=\$headers ./releve fetch 0.1.22 0.1.24 0.1.27 0.1.30
+          "
+      - name: On that kernel
+        run: |
+          export PATH=$HOME/vng/bin:$PATH
+          sudo chmod -R a+r ~/kernel
+          truncate -s 2G ~/disk && mkfs.ext4 -q ~/disk
+          vng --disk ~/disk --run ~/kernel/boot/vmlinuz-* --user root --cpus 2 --memory 4G --rwdir=$GITHUB_WORKSPACE -- "cd $GITHUB_WORKSPACE && uname -r && tests/on_debug_kernel.sh" 2>&1 </dev/null | tee said
+          grep -q '^== everything held' said
