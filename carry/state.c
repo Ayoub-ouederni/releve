@@ -326,15 +326,15 @@ static int carry_settle(struct carry_work *work)
  * Lifts the limit on memory for the end of a hand-over: nothing is put away
  * meanwhile, and a fault that waits for room under the limit would wait inside
  * the module. Never by more than the file has room for, or what is held
- * over the limit could not be put away after.
+ * over the limit could not be put away after. `only_look` says whether it can
+ * be, once what is on its way to the file is there.
  */
-static int carry_lift_limit(struct carry_work *work)
+static int carry_lift_limit(struct carry_work *work, bool only_look)
 {
 	struct carry_engine *from = work->from;
-	u64 leaving = READ_ONCE(carry_the(from, Away_flushing, u64));
-	u64 used = READ_ONCE(carry_the(from, Away_used, u64)) + leaving;
+	u64 used = READ_ONCE(carry_the(from, Away_used, u64)) + READ_ONCE(carry_the(from, Away_flushing, u64));
 	u64 slots = carry_the(from, Away_slots, u64);
-	u64 held = carry_the(from, virtax_held, u64) + leaving;
+	u64 held = READ_ONCE(carry_the(from, virtax_held, u64));
 	u64 highest = work->keep + (slots > used ? slots - used : 0);
 
 	if (work->keep == CARRY_NO_LIMIT || held + CARRY_SPARE_PAGES <= work->keep)
@@ -344,7 +344,8 @@ static int carry_lift_limit(struct carry_work *work)
 	highest = min(highest, work->keep + CARRY_MOST_PAGES);
 	if (held + CARRY_LEAST_PAGES > highest)
 		return carry_not(work, -EAGAIN, "the machines hold more than they may, not put away yet");
-	smp_store_release(&carry_the(from, Away_keep, u64), min(held + CARRY_SPARE_PAGES, highest));
+	if (!only_look)
+		smp_store_release(&carry_the(from, Away_keep, u64), min(held + CARRY_SPARE_PAGES, highest));
 	return 0;
 }
 
@@ -615,7 +616,7 @@ static int carry_pass_once(struct carry_work *work, u32 fail_at, u32 patience_us
 	told->bitmap_bytes = 0;
 	error = fail_at == 1 ? carry_not(work, -EIO, "stopped on purpose at step 1") : carry_settle(work);
 	if (!error)
-		error = carry_lift_limit(work);
+		error = carry_lift_limit(work, false);
 	if (error)
 		goto out;
 	carry_wake_writers(from);
@@ -665,6 +666,10 @@ static int carry_pass(struct carry_work *work, u32 fail_at)
 	int error, at;
 
 	work->keep = carry_the(work->from, Away_keep, u64);
+	/* Looked at before anything is held back: to hold more than they may, machines need the file most. */
+	error = carry_lift_limit(work, true);
+	if (error)
+		return error;
 	carry_hold_back(work);
 	/* Whoever puts a page away looks at that under this lock: from here on, nobody does. */
 	mutex_lock(lock);

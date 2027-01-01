@@ -1,10 +1,10 @@
 #!/bin/bash
-# limit.py's two cases where the disk's speed matters, with the put-away file on
+# limit.py's three cases where the disk's speed matters, with the put-away file on
 # one whose writes take MS more milliseconds (the kernel's dm-delay, over a file
-# in /var/tmp): reliefs while memory pours into the file, and as it fills up. A
-# relief must wait for the pages on their way to the disk, and for no others; and
-# where the disk is too slow for its first try, that must cost the machines no
-# more than the disk does.
+# in /var/tmp): reliefs while memory pours into the file, as it fills up, and with
+# far more in memory than the limit. A relief must wait for the pages on their way
+# to the disk, and for no others; and where the disk is too slow for its first
+# try, that must cost the machines no more than the disk does.
 # As root.
 #   usage: slow_disk.sh MS A.ko B.ko
 cd "$(dirname "$0")/.." || exit 1

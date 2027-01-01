@@ -120,8 +120,10 @@ gives up and reopens by itself after a bounded time. Then:
    second, and it is told that one just did. What is on its way there is waited
    for, so that no page is between memory and disk. Then the put-away limit is
    raised, by 16 MiB and never by more than the file has room for, so that no
-   machine waits for room inside the module. In that order: a disk too slow for
-   the first try then costs the machines nothing to pay for.
+   machine waits for room inside the module, and those that do are woken. In that
+   order: a disk too slow for the first try then costs the machines nothing to
+   pay for. Machines that hold far more than they may are left to put it away
+   first, with no brake on.
 2. Everything the module holds is walked and checked against the layout its
    release is known to have. Were the layout another, this would not add up, and
    the relief is refused.

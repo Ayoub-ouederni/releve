@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0
 """The put-away limit through reliefs, with a program that writes as fast as it can.
 
-usage: limit.py DIRECTORY MODULE.ko MODULE.ko [slow]    (slow: `kept` and `filling`, for slow_disk.sh)
+usage: limit.py DIRECTORY MODULE.ko MODULE.ko [slow]    (slow: `kept`, `filling`, `lowered`, for slow_disk.sh)
 
 For a host without machines: it gives the module put-away orders of its own,
 with files in DIRECTORY (on a disk), and leaves it with none.
@@ -16,6 +16,8 @@ with files in DIRECTORY (on a disk), and leaves it with none.
               as what is written meanwhile could not be put away after
     filling   the relief comes as the file fills up: once it is full, nothing is
               held over the limit
+    lowered   the worker asks for a limit far under what is held: the relief waits
+              until enough is put away, for six seconds, and does not slow that down
     lifted    the worker lifts the limit, as a relief hands over, while the writer
               waits for room: the relief has it go on, and is done at once
     after     with room again the writer goes on, a relief works, and every
@@ -223,6 +225,30 @@ def main():
               f"then held {', '.join(f'{one / MIB:.1f}' for one in held)} MiB")
         check("filling: nothing over the limit once it is full", max(held) <= KEEP, f"{max(held) / MIB:.1f} MiB")
 
+    def lowered():
+        nonlocal writer
+        took = []
+        order(paths[0], releve.NO_LIMIT, 768 * MIB)
+        for under in (False, True):
+            writer = Writer(control, 400 * MIB, 1)
+            writer.end()
+            order(paths[0], KEEP)
+            began = time.monotonic()
+            why = relief() if under else None
+            while module.held()["in_memory"] // PAGE > KEEP and time.monotonic() < began + 60:
+                time.sleep(0.01)
+            took.append(time.monotonic() - began)
+            check(f"lowered: every page as it was written last, {'with' if under else 'without'} a relief",
+                  not (wrong := writer.wrong()), f"{len(wrong)} pages")
+            order(paths[0], releve.NO_LIMIT)
+            writer.region.remove()
+            writer = None
+        print(f"      336 MiB put away in {took[0]:.1f} s without a relief and {took[1]:.1f} with one")
+        # `releve` tries for six seconds: a disk may need more to have enough of it.
+        check("lowered: the relief is done, or the disk is too slow for it", not why or took[0] > 6 and "not put away yet" in why, why)
+        check("lowered: and does not slow down what is put away", took[1] < 1.5 * took[0] + 1.5, f"{took[1]:.1f} s")
+        order("", releve.NO_LIMIT)
+
     def lifted():
         nonlocal writer
         said = []
@@ -253,6 +279,7 @@ def main():
             kept()
             order("", releve.NO_LIMIT)
             filling()
+            lowered()
             return bad
         kept()
 
@@ -287,6 +314,7 @@ def main():
         filling()
         lifted()
         order("", releve.NO_LIMIT)
+        lowered()
         over, undone, orders = threading.Event(), [], 0
         reliefs = threading.Thread(target=lambda: ([relief() for _ in range(12)], over.set()))
         reliefs.start()
