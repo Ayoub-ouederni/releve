@@ -17,6 +17,8 @@ the relay stands before 0.1.22: 11 files, 21 mappings; 803 tasks looked at, none
 0.1.22 is unloaded, the relay is gone; virtax_host is 0.1.30 (953da16b95fc), 392 ms in all
 ```
 
+**[Watch it: 2 min 14, on a real server](https://github.com/Ayoub-ouederni/releve/releases/download/v1.0/releve.mp4)**
+
 ![Ten running machines, and the module changed under them](docs/live.png)
 
 *Ten machines on a real server, a line each, filmed from
@@ -26,8 +28,8 @@ it was 0.1.30's. A bar is what a machine did in a tenth of a second.*
 | on a bare-metal server, under 4, 10 and 40 running machines | |
 |---|---|
 | modules changed | **1,100 of 1,100** |
-| pages of machines' memory read back and checked meanwhile | **1.15 billion, none wrong** |
-| machines' way to their memory shut | **2 to 3 us**; 28 us with ten machines when structures are converted |
+| page reads checked inside the machines meanwhile | **1.15 billion, none wrong** |
+| machines' way to their memory shut | **2 to 3 us**, median; 28 us with ten machines when structures are converted |
 | longest a machine was held up, ten machines and nothing else there | **3.1 ms** over a hundred changes, 5.6 ms over as long without any |
 
 ## Why
@@ -42,7 +44,7 @@ says no:
 > move […] first: stop or hibernate its machines
 
 And it changes often: each release from 0.1.24 to 0.1.28, five in three days of
-December, had another source for it. With Relève the module changes in half a
+December, had a different source for it. With Relève the module changes in half a
 second, and the machines work on.
 
 ## What it does
@@ -94,8 +96,8 @@ It is refused, with everything as before, when something is not as it must be; a
 
 The module given this way is the one loaded, not the one installed: the server has its
 installed one again once it restarts. `sudo ./releve swap` alone gives the machines the
-installed one. Do that before the next `virtax-install up`, which, by its source, changes no
-module whose file it cannot tell.
+installed one: do that before the next `virtax-install up`, which wants to find the module it
+installed.
 
 Then the measures. They make their own machines and take them away, but **the
 module they change is the host's**: it goes down to 0.1.22 and up again under
@@ -222,7 +224,7 @@ A small module, the relay, stands for half a second between the machines and
 undoes each step, what is refused, and on what it was tried.
 
 It uses Virtax from underneath: its regions, layers, chains and put-away file as
-they are in memory, its ABI (`held`, `put_away`, `regions`) to check the result,
+they are in memory, its ABI (`put_away`, `held`) to try the result,
 and `vx` for the machines the measures run on.
 
 ## Tests

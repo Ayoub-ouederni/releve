@@ -159,9 +159,9 @@ new fields:
   right, and costs one needless unmapping per page at most. (It is also what the
   module itself does when it freezes a region.)
 
-The layouts are not written by hand. [`layouts/`](../layouts) compiles the C of
-each official package with one question added, `offsetof`, and writes
-[`carry/layouts.h`](../carry/layouts.h).
+The layouts are not written by hand. [`layouts/`](../layouts) reads the C of
+each official package, works out each offset by C's rules, checks it against the sizes that
+file asserts, and writes [`carry/layouts.h`](../carry/layouts.h).
 
 What is not known is refused. The tool looks at both releases before it begins.
 The relay looks again at what it finds in memory: a variable it has no rule for,

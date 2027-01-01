@@ -58,6 +58,9 @@ hundred reliefs, 1,298 of which waited at the gate, 39 ms at the most.
 second with reliefs and ten machines, rather than 0.8 to 1.1. With forty, holds over 4 ms are
 half as many again.
 
+**10:23.** The longest hold is the same with reliefs and without, 19.8 ms: it is one hold, across the end
+of a spell, and counts in both. The next ones are 18.7 and 18.4 ms.
+
 **Two long holds on the real server.** In the first two measures with forty machines, one machine
 was held up once, for 129 ms and for 542. No relief was under way during the one of 542, and a
 machine was being hibernated; of the other we did not note it. The witness then wrote its notes to a
